@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PDF മേശ</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <strong>PDF മേശ</strong>
+  <label class="btn primary">PDF തുറക്കുക<input id="file" type="file" accept="application/pdf" multiple hidden></label>
+  <button id="blank">ഒഴിഞ്ഞ പേജ്</button>
+  <button id="save" disabled>PDF സേവ്</button>
+  <span class="gap"></span>
+  <button id="zoomOut" aria-label="ചെറുതാക്കുക">−</button>
+  <button id="fit">100%</button>
+  <button id="zoomIn" aria-label="വലുതാക്കുക">+</button>
+  <button id="theme" aria-label="തീം മാറ്റുക">◐</button>
+</header>
+<p id="status" role="status"></p>
+<main>
+  <ol id="thumbs"></ol>
+  <section id="viewer"><p id="empty">ഒരു PDF തുറക്കുക, അല്ലെങ്കിൽ ഇങ്ങോട്ട് വലിച്ചിടുക.</p><canvas id="page" hidden></canvas></section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
