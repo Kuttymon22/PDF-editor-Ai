@@ -38,12 +38,22 @@ nav input{font:inherit;color:inherit;background:var(--panel);border:1px solid va
 #overlay{position:absolute;left:0;top:0}
 nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:4px}
 #inline{position:absolute;transform-origin:0 0;padding:0;border:0;outline:1px solid #1f8fff;z-index:2}
+#ai{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;background:var(--bg)}
+#ai[hidden]{display:none}
+.bar{display:flex;gap:6px;align-items:center;padding:8px;background:var(--panel)}
+.bar select,#msg{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px}
+#msg{flex:1;min-width:0}
+#chat{flex:1;overflow:auto;padding:12px}
+#chat p{max-width:85%;width:fit-content;padding:8px 12px;border-radius:12px;background:var(--panel);overflow-wrap:anywhere}
+#chat p.me{margin-left:auto;background:var(--accent);color:#fff}
+#aiFiles{padding:0;list-style:none;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <header>
-  <h1>PDF Editor AI Tools <small>v7</small></h1>
+  <h1>PDF Editor AI Tools <small>v8</small></h1>
   <label class="btn primary">Open PDF / Image<input id="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple hidden></label>
+  <button id="aiOpen">✨ AI</button>
   <button id="blank">Blank page</button>
   <button id="save" disabled>Save PDF</button>
   <span class="gap"></span>
@@ -73,6 +83,20 @@ nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid v
   <ol id="thumbs"></ol>
   <section id="viewer"><p id="empty">Open a PDF, or drag and drop one here.</p><div id="sheet"><canvas id="page" hidden></canvas><canvas id="overlay" hidden></canvas></div></section>
 </main>
+<div id="ai" role="dialog" aria-label="AI assistant" hidden>
+  <div class="bar"><button id="aiBack">← Back</button><strong>AI Assistant</strong></div>
+  <div id="chat">
+    <label class="btn primary">Upload data<input id="aiFile" type="file" multiple hidden accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"></label>
+    <p class="bot">Add ID cards, documents or sheets here, then tell me what to fill.</p>
+    <ul id="aiFiles"></ul>
+  </div>
+  <div class="bar">
+    <select id="lang" aria-label="Voice language"><option value="en-IN">EN</option><option value="ml-IN">ML</option><option value="hi-IN">HI</option></select>
+    <button id="mic" aria-pressed="false" aria-label="Voice input">🎤</button>
+    <input id="msg" placeholder="Type a message" aria-label="Message">
+    <button id="send" class="primary">Send</button>
+  </div>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script type="module">
@@ -723,6 +747,79 @@ function refresh() {
   showPage();
 }
 
+// ../../home/claude/pdfapp/js/ai.js
+var $3 = (id) => document.getElementById(id);
+var aiData = [];
+function listFiles() {
+  $3("aiFiles").replaceChildren(...aiData.map((f, i) => {
+    const li = document.createElement("li"), b = document.createElement("button");
+    li.textContent = `\u{1F4C4} ${f.name} (${Math.ceil(f.size / 1024)} KB) `;
+    b.textContent = "\u2715";
+    b.ariaLabel = "Remove " + f.name;
+    b.onclick = () => {
+      aiData.splice(i, 1);
+      listFiles();
+    };
+    li.append(b);
+    return li;
+  }));
+}
+function bubble(text, who) {
+  const p = document.createElement("p");
+  p.className = who;
+  p.textContent = text;
+  $3("chat").append(p);
+  p.scrollIntoView();
+}
+var sync = () => {
+  $3("ai").hidden = location.hash !== "#ai";
+};
+$3("aiOpen").onclick = () => {
+  commit();
+  history.pushState(null, "", "#ai");
+  sync();
+};
+$3("aiBack").onclick = () => history.back();
+addEventListener("popstate", sync);
+if (location.hash === "#ai") history.replaceState(null, "", location.pathname);
+$3("aiFile").onchange = (e) => {
+  aiData.push(...e.target.files);
+  e.target.value = "";
+  listFiles();
+};
+function send() {
+  const text = $3("msg").value.trim();
+  if (!text) return;
+  bubble(text, "me");
+  $3("msg").value = "";
+  bubble("AI is not connected yet, so I cannot fill the form. That comes in the next step.", "bot");
+}
+$3("send").onclick = send;
+$3("msg").onkeydown = (e) => {
+  if (e.key === "Enter" && !e.isComposing) send();
+};
+var Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+var listening = null;
+$3("mic").onclick = () => {
+  if (listening) return listening.stop();
+  if (!Speech) return bubble("Voice input is not supported in this browser. Try Chrome.", "bot");
+  const rec = new Speech(), before = $3("msg").value;
+  rec.lang = $3("lang").value;
+  rec.interimResults = true;
+  rec.onresult = (e) => {
+    $3("msg").value = (before + " " + [...e.results].map((r) => r[0].transcript).join("")).trim();
+  };
+  rec.onerror = (e) => bubble(e.error === "not-allowed" ? "Microphone permission was blocked. Allow it in your browser settings." : "Voice input failed: " + e.error, "bot");
+  rec.onend = () => {
+    listening = null;
+    $3("mic").setAttribute("aria-pressed", "false");
+  };
+  listening = rec;
+  $3("mic").setAttribute("aria-pressed", "true");
+  rec.start();
+};
+$3("aiBack").addEventListener("click", () => listening?.stop());
+
 // ../../home/claude/pdfapp/js/export.js
 async function drawItems(out, page2, p) {
   const { rgb, degrees, StandardFonts } = window.PDFLib;
@@ -823,7 +920,7 @@ function initTheme(button) {
 }
 
 // ../../home/claude/pdfapp/js/main.js
-var $3 = (id) => document.getElementById(id);
+var $4 = (id) => document.getElementById(id);
 async function imageToPdf(file) {
   const img = await createImageBitmap(file);
   const s = Math.min(1, 2500 / Math.max(img.width, img.height)), c = document.createElement("canvas");
@@ -851,27 +948,27 @@ async function open2(files) {
   say(failed.length ? `Could not open: ${failed.join(", ")}. Check whether the file is damaged or password protected.` : "");
   refresh();
 }
-initTheme($3("theme"));
+initTheme($4("theme"));
 document.addEventListener("pagechange", refresh);
-$3("file").onchange = async (e) => {
+$4("file").onchange = async (e) => {
   await open2([...e.target.files]);
   e.target.value = "";
 };
-$3("viewer").ondragover = (e) => e.preventDefault();
-$3("viewer").ondrop = (e) => {
+$4("viewer").ondragover = (e) => e.preventDefault();
+$4("viewer").ondrop = (e) => {
   e.preventDefault();
   open2([...e.dataTransfer.files]);
 };
-$3("blank").onclick = () => {
+$4("blank").onclick = () => {
   const at = state.pages.length ? state.current + 1 : 0;
   state.pages.splice(at, 0, { id: state.nextId++, doc: null, rotate: 0 });
   state.current = at;
   refresh();
 };
-$3("zoomIn").onclick = () => setZoom(state.zoom * 1.25);
-$3("zoomOut").onclick = () => setZoom(state.zoom / 1.25);
-$3("fit").onclick = () => setZoom(1);
-$3("save").onclick = () => savePdf().catch((e) => say("Could not save (the PDF may be encrypted): " + e.message));
+$4("zoomIn").onclick = () => setZoom(state.zoom * 1.25);
+$4("zoomOut").onclick = () => setZoom(state.zoom / 1.25);
+$4("fit").onclick = () => setZoom(1);
+$4("save").onclick = () => savePdf().catch((e) => say("Could not save (the PDF may be encrypted): " + e.message));
 </script>
 </body>
 </html>
