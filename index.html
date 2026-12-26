@@ -42,7 +42,7 @@ nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid v
 </head>
 <body>
 <header>
-  <h1>PDF Editor AI Tools <small>v5</small></h1>
+  <h1>PDF Editor AI Tools <small>v6</small></h1>
   <label class="btn primary">Open PDF<input id="file" type="file" accept="application/pdf" multiple hidden></label>
   <button id="blank">Blank page</button>
   <button id="save" disabled>Save PDF</button>
@@ -55,6 +55,7 @@ nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid v
 <nav aria-label="Edit tools">
   <button data-tool="view" aria-pressed="true">View</button>
   <button data-tool="edit" aria-pressed="false">Edit text</button>
+  <button id="ocr">Scan text (OCR)</button>
   <button data-tool="erase" aria-pressed="false">Erase</button>
   <button data-tool="text" aria-pressed="false">Add text</button>
   <button data-tool="move" aria-pressed="false">Move / Select</button>
@@ -70,6 +71,7 @@ nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid v
   <ol id="thumbs"></ol>
   <section id="viewer"><p id="empty">Open a PDF, or drag and drop one here.</p><div id="sheet"><canvas id="page" hidden></canvas><canvas id="overlay" hidden></canvas></div></section>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script type="module">
 // ../../home/claude/pdfapp/js/state.js
@@ -103,6 +105,80 @@ async function renderPage(p, canvas, scale, dpr = window.devicePixelRatio || 1) 
   ctx2.fillStyle = "#fff";
   ctx2.fillRect(0, 0, canvas.width, canvas.height);
   if (page2) await page2.render({ canvasContext: ctx2, viewport: vp, transform: [dpr, 0, 0, dpr, 0, 0] }).promise;
+}
+
+// ../../home/claude/pdfapp/js/ocr.js
+var S = 3;
+var worker;
+var progress = () => {
+};
+function removeRules(canvas) {
+  const g = canvas.getContext("2d"), { width: W, height: H } = canvas;
+  const img = g.getImageData(0, 0, W, H), d = img.data;
+  const dark = new Uint8Array(W * H), rule = new Uint8Array(W * H), vertical = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) dark[i] = d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2] < 420 ? 1 : 0;
+  const scan = (outer, inner, at, min, isVertical) => {
+    for (let o = 0; o < outer; o++) for (let i = 0, run = 0; i <= inner; i++) {
+      if (i < inner && dark[at(o, i)]) {
+        run++;
+        continue;
+      }
+      if (run >= min) for (let k = i - run; k < i; k++) {
+        rule[at(o, k)] = 1;
+        if (isVertical) vertical[at(o, k)] = 1;
+      }
+      run = 0;
+    }
+  };
+  scan(H, W, (y, x) => y * W + x, 70, false);
+  scan(W, H, (x, y) => y * W + x, 70, true);
+  for (let i = 0; i < W * H; i++) d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = dark[i] && !rule[i] ? 0 : 255;
+  g.putImageData(img, 0, 0);
+  return (x1, x2, y) => {
+    for (let x = Math.round(x1); x < x2; x++) if (vertical[Math.round(y) * W + x]) return true;
+    return false;
+  };
+}
+async function ocrLines(p, onProgress) {
+  if (!window.Tesseract) throw new Error("the OCR library did not load. Check your internet connection.");
+  progress = onProgress;
+  const canvas = document.createElement("canvas");
+  await renderPage({ ...p, rotate: 0 }, canvas, S, 1);
+  const hasRule = removeRules(canvas);
+  worker ||= await window.Tesseract.createWorker("eng", 1, { logger: (m) => progress(m) });
+  await worker.setParameters({ tessedit_pageseg_mode: "11" });
+  const { data } = await worker.recognize(canvas);
+  const groups = [];
+  for (const line of data.lines) {
+    let group = null;
+    for (const w of line.words) {
+      if (w.confidence < 35 || !/[\p{L}\p{N}]/u.test(w.text)) {
+        group = null;
+        continue;
+      }
+      const b = w.bbox, last = group?.at(-1).bbox;
+      if (!group || b.x0 - last.x1 > (b.y1 - b.y0) * 1.2 || hasRule(last.x1, b.x0, (b.y0 + b.y1) / 2)) groups.push(group = []);
+      group.push(w);
+    }
+  }
+  return groups.map((words) => {
+    const x0 = Math.min(...words.map((w) => w.bbox.x0)) / S, x1 = Math.max(...words.map((w) => w.bbox.x1)) / S;
+    const y0 = Math.min(...words.map((w) => w.bbox.y0)) / S, y1 = Math.max(...words.map((w) => w.bbox.y1)) / S;
+    const text = words.map((w) => w.text).join(" "), low = /[gjpqy,;()@]/.test(text);
+    const size = Math.round((y1 - y0) / (low ? 0.93 : 0.73) * 2) / 2, base = y1 - (low ? size * 0.2 : 0);
+    return {
+      x: x0,
+      y: base - size,
+      w: x1 - x0,
+      h: size * 1.3,
+      size,
+      text,
+      font: "Arimo",
+      bold: false,
+      italic: false,
+      cover: { x: x0 - 1, y: y0 - 1, w: x1 - x0 + 2, h: y1 - y0 + 2 }
+    };
+  });
 }
 
 // ../../home/claude/pdfapp/js/editor.js
@@ -334,7 +410,7 @@ async function drawOverlay() {
 function report() {
   if (tool !== "edit" || !page()?.lines) return;
   const n = page().lines.length;
-  say(n ? `${n} editable lines found. Tap a blue box.` : "No editable text found on this page. It may be a scan, a picture of text, or filled form fields.");
+  say(n ? `${n} editable lines found. Tap a blue box.` : 'No editable text found on this page. Tap "Scan text (OCR)" to read it.');
 }
 function point(e) {
   const r = layer.getBoundingClientRect(), p = page(), { width: W, height: H } = p.base;
@@ -380,7 +456,7 @@ function down(e) {
     open(
       { type: "text", x: l.x, y: l.y, a: 0, text: l.text, size: l.size, font: l.font, bold: l.bold, italic: l.italic, underline: false, color: ink },
       null,
-      { type: "erase", x: l.x - 1, y: l.y, a: 0, w: l.w + 2, h: l.h, color: back }
+      { type: "erase", a: 0, color: back, ...l.cover || { x: l.x - 1, y: l.y, w: l.w + 2, h: l.h } }
     );
     return;
   } else if (tool === "erase") {
@@ -461,6 +537,22 @@ $("color2").onchange = () => {
   }
 };
 $("done").onclick = commit;
+$("ocr").onclick = async () => {
+  commit();
+  const p = page();
+  if (!p?.doc) return say("Open a PDF first.");
+  $("ocr").disabled = true;
+  say("Starting OCR\u2026");
+  try {
+    const lines = await ocrLines(p, (m) => say(`OCR: ${m.status} ${Math.round((m.progress || 0) * 100)}%`));
+    p.lines = lines;
+    document.querySelector("[data-tool=edit]").click();
+    if (p === page()) say(lines.length ? `OCR found ${lines.length} text boxes. Tap one, and check the text before saving.` : "OCR could not read any text on this page.");
+  } catch (err) {
+    say("OCR failed: " + (err.message || err));
+  }
+  $("ocr").disabled = false;
+};
 $("del").onclick = () => {
   if (!selected) return;
   remember();
