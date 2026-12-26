@@ -8,15 +8,16 @@ const $ = id => document.getElementById(id);
 
 async function open(files) {
   const failed = [];
-  say('തുറക്കുന്നു…');
+  say('Opening…');
   for (const f of files) {
     try { await addPdf(f); } catch { failed.push(f.name); }
   }
-  say(failed.length ? `തുറക്കാനായില്ല: ${failed.join(', ')}. ഫയൽ കേടാണോ password ഉണ്ടോ എന്ന് നോക്കുക.` : '');
+  say(failed.length ? `Could not open: ${failed.join(', ')}. Check whether the file is damaged or password protected.` : '');
   refresh();
 }
 
 initTheme($('theme'));
+document.addEventListener('pagechange', refresh);
 $('file').onchange = async e => { await open([...e.target.files]); e.target.value = ''; };
 $('viewer').ondragover = e => e.preventDefault();
 $('viewer').ondrop = e => { e.preventDefault(); open([...e.dataTransfer.files]); };
@@ -29,4 +30,4 @@ $('blank').onclick = () => {
 $('zoomIn').onclick = () => setZoom(state.zoom * 1.25);
 $('zoomOut').onclick = () => setZoom(state.zoom / 1.25);
 $('fit').onclick = () => setZoom(1);
-$('save').onclick = () => savePdf().catch(e => say('സേവ് ചെയ്യാനായില്ല (encrypted PDF ആകാം): ' + e.message));
+$('save').onclick = () => savePdf().catch(e => say('Could not save (the PDF may be encrypted): ' + e.message));
