@@ -51,11 +51,12 @@ nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid v
 #wave{flex:1;min-width:0;height:36px;color:var(--accent)}
 #wave[hidden],#msg[hidden]{display:none}
 #keyBox{background:var(--panel);border-top:1px solid var(--line)}#keyBox ol{margin:8px 0 0}#keyBox a{color:var(--accent)}
+#quitBox[hidden]{display:none}#keyBtn.on{background:#1a7f37;border-color:#1a7f37;color:#fff}#keyBtn.off{background:#c62828;border-color:#c62828;color:#fff}
 </style>
 </head>
 <body>
 <header>
-  <h1>PDF Editor AI Tools <small>v10</small></h1>
+  <h1>PDF Editor AI Tools <small>v11</small></h1>
   <label class="btn primary">Open PDF / Image<input id="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple hidden></label>
   <button id="aiOpen">✨ AI</button>
   <button id="blank">Blank page</button>
@@ -88,15 +89,16 @@ nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid v
   <section id="viewer"><p id="empty">Open a PDF, or drag and drop one here.</p><div id="sheet"><canvas id="page" hidden></canvas><canvas id="overlay" hidden></canvas></div></section>
 </main>
 <div id="ai" role="dialog" aria-label="AI assistant" hidden>
-  <div class="bar"><button id="aiBack">← Back</button><strong>AI Assistant</strong><span class="gap"></span><button id="keyBtn" >✦ Gemini</button></div>
+  <div class="bar"><button id="aiBack">← Back</button><strong>AI Assistant</strong><span class="gap"></span><button id="keyBtn" ></button></div>
   <div id="keyBox" hidden>
     <ol>
       <li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> and sign in.</li>
       <li>Create an API key and copy it.</li>
-      <li>Paste it below and tap Set.</li>
+      <li>Paste it below and tap Connect.</li>
     </ol>
-    <div class="bar"><input id="key" type="password" placeholder="Paste API key" aria-label="Gemini API key" autocomplete="off"><button id="keySave">Set</button><button id="keyRemove">Remove</button></div>
+    <div class="bar"><input id="key" type="password" placeholder="Paste API key" aria-label="Gemini API key" autocomplete="off"><button id="keySave">Connect</button></div>
   </div>
+  <div class="bar" id="quitBox" hidden><span>Gemini is connected.</span><span class="gap"></span><button id="keep" class="primary">Continue</button><button id="quit">Quit</button></div>
   <div id="chat">
     <label class="btn primary">Upload data<input id="aiFile" type="file" multiple hidden accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"></label>
     <p class="bot">Add ID cards, documents or sheets here, then tell me what to fill.</p>
@@ -810,27 +812,64 @@ $3("send").onclick = send;
 $3("msg").onkeydown = (e) => {
   if (e.key === "Enter" && !e.isComposing) send();
 };
+var KEY = "pdf-editor-ai-tools-gemini-session";
 var apiKey = "";
 try {
   localStorage.removeItem("pdf-editor-ai-tools-gemini-key");
+  apiKey = sessionStorage.getItem(KEY) || "";
 } catch {
 }
-function setKey(value) {
-  apiKey = value;
+function status(on) {
+  $3("keyBtn").textContent = on ? "\u25CF Connected" : "\u25CF Not connected";
+  $3("keyBtn").className = on ? "on" : "off";
+}
+function disconnect(message) {
+  apiKey = "";
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+  }
+  $3("keyBox").hidden = $3("quitBox").hidden = true;
   $3("key").value = "";
-  $3("keyBox").hidden = true;
-  $3("keyBtn").textContent = value ? "\u2726 Gemini \u2713" : "\u2726 Gemini";
-  bubble(value ? "Gemini is ready until you close or refresh this page." : "API key removed.", "bot");
+  status(false);
+  if (message) bubble(message, "bot");
+}
+async function connect(value) {
+  $3("keySave").disabled = true;
+  $3("keyBtn").textContent = "Checking\u2026";
+  try {
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models", { headers: { "x-goog-api-key": value } });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error?.message || "error " + res.status);
+    apiKey = value;
+    try {
+      sessionStorage.setItem(KEY, value);
+    } catch {
+    }
+    $3("keyBox").hidden = true;
+    $3("key").value = "";
+    status(true);
+  } catch (err) {
+    disconnect();
+    $3("keyBox").hidden = false;
+    bubble("Not connected: " + err.message, "bot");
+  }
+  $3("keySave").disabled = false;
 }
 $3("keyBtn").onclick = () => {
-  $3("keyBox").hidden = !$3("keyBox").hidden;
+  const box2 = apiKey ? $3("quitBox") : $3("keyBox");
+  box2.hidden = !box2.hidden;
 };
 $3("keySave").onclick = () => {
   const v = $3("key").value.trim();
-  if (v) setKey(v);
+  if (v) connect(v);
   else $3("key").focus();
 };
-$3("keyRemove").onclick = () => setKey("");
+$3("keep").onclick = () => {
+  $3("quitBox").hidden = true;
+};
+$3("quit").onclick = () => disconnect("Disconnected. The API key has been removed.");
+status(false);
+if (apiKey) connect(apiKey);
 async function transcribe(blob) {
   const data = await new Promise((done, fail) => {
     const r = new FileReader();
@@ -845,6 +884,7 @@ async function transcribe(blob) {
     body: JSON.stringify({ contents: [{ parts: [{ inlineData: { mimeType: type, data } }] }] })
   });
   const json = await res.json().catch(() => ({}));
+  if (res.status === 401 || res.status === 403) disconnect();
   if (!res.ok) throw new Error(json.error?.message || "request failed (" + res.status + ")");
   return (json.candidates?.[0]?.content?.parts || []).map((p) => p.text || p.audioTranscription?.text || "").join(" ").trim();
 }
@@ -909,7 +949,7 @@ $3("mic").onclick = async () => {
   if (starting) return;
   if (!apiKey) {
     $3("keyBox").hidden = false;
-    return bubble("Add your Gemini API key first (\u2726 Gemini button above).", "bot");
+    return bubble("Add your Gemini API key first (tap Not connected above).", "bot");
   }
   starting = true;
   try {
