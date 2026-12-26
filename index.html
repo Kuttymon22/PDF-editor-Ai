@@ -42,7 +42,7 @@ nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid v
 </head>
 <body>
 <header>
-  <h1>PDF Editor AI Tools <small>v4</small></h1>
+  <h1>PDF Editor AI Tools <small>v5</small></h1>
   <label class="btn primary">Open PDF<input id="file" type="file" accept="application/pdf" multiple hidden></label>
   <button id="blank">Blank page</button>
   <button id="save" disabled>Save PDF</button>
@@ -304,9 +304,13 @@ function paint() {
     ctx.restore();
   }
   if (tool === "edit") {
-    ctx.strokeStyle = "#1f8fff88";
-    ctx.lineWidth = 0.6;
-    for (const l of p.lines || []) ctx.strokeRect(l.x, l.y, l.w, l.h);
+    ctx.strokeStyle = "#0a6cff";
+    ctx.fillStyle = "#0a6cff30";
+    ctx.lineWidth = 1.5;
+    for (const l of p.lines || []) {
+      ctx.fillRect(l.x, l.y, l.w, l.h);
+      ctx.strokeRect(l.x, l.y, l.w, l.h);
+    }
   }
 }
 async function drawOverlay() {
@@ -325,6 +329,12 @@ async function drawOverlay() {
   layer.style.width = c.style.width;
   place();
   paint();
+  report();
+}
+function report() {
+  if (tool !== "edit" || !page()?.lines) return;
+  const n = page().lines.length;
+  say(n ? `${n} editable lines found. Tap a blue box.` : "No editable text found on this page. It may be a scan, a picture of text, or filled form fields.");
 }
 function point(e) {
   const r = layer.getBoundingClientRect(), p = page(), { width: W, height: H } = p.base;
@@ -418,8 +428,8 @@ for (const b of document.querySelectorAll("[data-tool]")) b.onclick = () => {
   commit();
   tool = b.dataset.tool;
   layer.style.cursor = typing() ? "text" : "default";
-  if (tool === "edit" && page()) say(page().lines?.length ? "Tap a blue box to edit that line." : "No editable text found on this page. It may be a scan or a picture of text.");
-  else say();
+  say();
+  report();
   selected = null;
   paint();
   layer.style.touchAction = tool === "erase" || tool === "move" ? "none" : "auto";
