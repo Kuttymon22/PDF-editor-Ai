@@ -6,11 +6,43 @@
 <title>PDF Editor AI Tools</title>
 <meta name="application-name" content="PDF Editor AI Tools">
 <meta name="description" content="PDF Editor AI Tools: open, reorder, rotate and save PDF pages in your browser.">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arimo:ital,wght@0,400;0,700;1,400;1,700&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&family=Noto+Sans+Malayalam:wght@400;700&family=Noto+Serif+Malayalam:wght@400;700&family=Noto+Sans+Devanagari:wght@400;700&family=Noto+Serif+Devanagari:wght@400;700&display=swap">
+<style>
+:root{--bg:#e6e9ec;--panel:#fff;--ink:#1c2733;--line:#c5ccd3;--accent:#1f5f8b}
+[data-theme=dark]{--bg:#151b22;--panel:#202933;--ink:#e4e9ee;--line:#3a4654;--accent:#5aa7d6}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+h1{font-size:1.1rem;margin:0 4px 0 0}
+header{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;background:var(--panel);border-bottom:1px solid var(--line)}
+.gap{flex:1}
+button,.btn{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:5px 10px;cursor:pointer}
+.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible,.btn:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+#status{margin:0;padding:0 10px}
+main{flex:1;display:flex;min-height:0}
+#thumbs{width:170px;overflow:auto;margin:0;padding:10px;list-style:none;border-right:1px solid var(--line)}
+#thumbs li{margin-bottom:12px;text-align:center}
+#thumbs canvas{max-width:100%;background:#fff;border:3px solid transparent;cursor:pointer}
+#thumbs .on canvas{border-color:var(--accent)}
+#thumbs button{padding:1px 7px;margin:1px}
+#viewer{flex:1;overflow:auto;padding:16px}
+#page{display:block;margin:auto;background:#fff;box-shadow:0 2px 12px #0004}
+#empty{text-align:center;margin-top:20vh}
+@media(max-width:600px){main{flex-direction:column-reverse}#thumbs{width:100%;height:210px;display:flex;gap:10px;border:0;border-top:1px solid var(--line)}#thumbs li{flex:0 0 140px}#thumbs canvas{max-height:120px}}
+nav{display:flex;flex-wrap:wrap;gap:6px;padding:8px;background:var(--panel);border-bottom:1px solid var(--line)}
+nav input{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:4px}
+#text{flex:1;min-width:180px}#size{width:64px}input[type=color]{width:40px;height:36px}
+[aria-pressed=true]{background:var(--accent);color:#fff}
+#sheet{position:relative;width:max-content;margin:auto}
+#overlay{position:absolute;left:0;top:0}
+nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:4px}
+#inline{position:absolute;transform-origin:0 0;padding:0;border:0;outline:1px solid #1f8fff;z-index:2}
+</style>
 </head>
 <body>
 <header>
-  <h1>PDF Editor AI Tools</h1>
+  <h1>PDF Editor AI Tools <small>v3</small></h1>
   <label class="btn primary">Open PDF<input id="file" type="file" accept="application/pdf" multiple hidden></label>
   <button id="blank">Blank page</button>
   <button id="save" disabled>Save PDF</button>
@@ -22,14 +54,16 @@
 </header>
 <nav aria-label="Edit tools">
   <button data-tool="view" aria-pressed="true">View</button>
+  <button data-tool="edit" aria-pressed="false">Edit text</button>
   <button data-tool="erase" aria-pressed="false">Erase</button>
   <button data-tool="text" aria-pressed="false">Add text</button>
   <button data-tool="move" aria-pressed="false">Move / Select</button>
-  <input id="text" placeholder="Type text, then tap the page" aria-label="Text">
+  <select id="font" aria-label="Font"><option value="Arimo">English – Sans (Arial)</option><option value="Tinos">English – Serif (Times)</option><option value="Noto Sans Malayalam">Malayalam – Sans</option><option value="Noto Serif Malayalam">Malayalam – Serif</option><option value="Noto Sans Devanagari">Hindi – Sans</option><option value="Noto Serif Devanagari">Hindi – Serif</option></select>
+  <button id="b" aria-pressed="false"><b>B</b></button><button id="i" aria-pressed="false"><i>I</i></button><button id="u" aria-pressed="false"><u>U</u></button>
   <input id="size" type="number" value="12" min="6" max="96" aria-label="Font size">
   <input id="color" type="color" value="#000000" aria-label="Text color">
   <input id="color2" type="color" value="#ffffff" aria-label="Erase fill color">
-  <button id="del">Delete item</button><button id="undo">Undo</button><button id="redo">Redo</button>
+  <button id="done">Done ✓</button><button id="del">Delete item</button><button id="undo">Undo</button><button id="redo">Redo</button>
 </nav>
 <p id="status" role="status"></p>
 <main>
@@ -37,6 +71,579 @@
   <section id="viewer"><p id="empty">Open a PDF, or drag and drop one here.</p><div id="sheet"><canvas id="page" hidden></canvas><canvas id="overlay" hidden></canvas></div></section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
-<script type="module" src="js/main.js"></script>
+<script type="module">
+// ../../home/claude/pdfapp/js/state.js
+var state = { pages: [], current: 0, zoom: 1, nextId: 1 };
+var say = (msg = "") => {
+  document.getElementById("status").textContent = msg;
+};
+
+// ../../home/claude/pdfapp/js/pdf.js
+import * as pdfjs from "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs";
+pdfjs.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs";
+async function addPdf(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+  for (let index = 0; index < doc.numPages; index++)
+    state.pages.push({ id: state.nextId++, doc, bytes, index, rotate: 0 });
+}
+async function renderPage(p, canvas, scale, dpr = window.devicePixelRatio || 1) {
+  let page2, vp;
+  if (p.doc) {
+    page2 = await p.doc.getPage(p.index + 1);
+    vp = page2.getViewport({ scale, rotation: (page2.rotate + p.rotate) % 360 });
+  } else {
+    const side = p.rotate % 180 !== 0;
+    vp = { width: (side ? 842 : 595) * scale, height: (side ? 595 : 842) * scale };
+  }
+  canvas.width = vp.width * dpr;
+  canvas.height = vp.height * dpr;
+  canvas.style.width = vp.width + "px";
+  const ctx2 = canvas.getContext("2d");
+  ctx2.fillStyle = "#fff";
+  ctx2.fillRect(0, 0, canvas.width, canvas.height);
+  if (page2) await page2.render({ canvasContext: ctx2, viewport: vp, transform: [dpr, 0, 0, dpr, 0, 0] }).promise;
+}
+
+// ../../home/claude/pdfapp/js/editor.js
+var $ = (id) => document.getElementById(id);
+var layer = $("overlay");
+var ctx = layer.getContext("2d");
+var tool = "view";
+var selected = null;
+var drag = null;
+var undoStack = [];
+var redoStack = [];
+var page = () => state.pages[state.current];
+var fontOf = (it) => `${it.italic ? "italic " : ""}${it.bold ? "bold " : ""}${it.size}px "${it.font || "Arimo"}", "Noto Sans Malayalam", "Noto Sans Devanagari", sans-serif`;
+var editing = null;
+var box = document.createElement("input");
+box.id = "inline";
+box.hidden = true;
+$("sheet").append(box);
+var style = () => ({
+  font: $("font").value,
+  size: +$("size").value || 12,
+  color: $("color").value,
+  bold: $("b").getAttribute("aria-pressed") === "true",
+  italic: $("i").getAttribute("aria-pressed") === "true",
+  underline: $("u").getAttribute("aria-pressed") === "true"
+});
+function show(it) {
+  $("font").value = it.font || "Arimo";
+  $("size").value = it.size;
+  $("color").value = it.color;
+  for (const [id, k] of [["b", "bold"], ["i", "italic"], ["u", "underline"]]) $(id).setAttribute("aria-pressed", !!it[k]);
+}
+var toView = (p, x, y) => {
+  const { width: W, height: H } = p.base;
+  return { 0: [x, y], 90: [H - y, x], 180: [W - x, H - y], 270: [y, W - x] }[p.rotate];
+};
+function place() {
+  if (!editing) return;
+  const { p, draft: d, cover } = editing, z = state.zoom, [x, y] = toView(p, d.x, d.y);
+  ctx.font = fontOf(d);
+  Object.assign(box.style, {
+    left: x * z + "px",
+    top: y * z + "px",
+    transform: `rotate(${p.rotate - d.a}deg)`,
+    font: fontOf({ ...d, size: d.size * z }),
+    height: d.size * 1.3 * z + "px",
+    color: d.color,
+    textDecoration: d.underline ? "underline" : "none",
+    background: cover?.color || "#fff",
+    width: (Math.max(cover?.w || 60, ctx.measureText(box.value).width) + d.size) * z + "px"
+  });
+}
+function open(draft, orig, cover) {
+  editing = { p: page(), draft, orig, cover, first: JSON.stringify(draft) };
+  box.value = draft.text;
+  box.hidden = false;
+  show(draft);
+  place();
+  paint();
+  box.focus();
+}
+function commit() {
+  if (!editing) return;
+  const { p, draft, orig, cover, first } = editing;
+  editing = null;
+  box.hidden = true;
+  draft.text = box.value;
+  if (JSON.stringify(draft) !== first || !orig && !cover && draft.text) {
+    undoStack.push({ p, items: structuredClone(p.items || []) });
+    redoStack.length = 0;
+    p.items ||= [];
+    if (orig) {
+      if (draft.text) Object.assign(orig, draft);
+      else p.items = p.items.filter((i) => i !== orig);
+      measure(orig);
+    } else {
+      if (cover) p.items.push(cover);
+      if (draft.text) {
+        measure(draft);
+        p.items.push(draft);
+      }
+    }
+  }
+  paint();
+}
+box.oninput = place;
+box.onkeydown = (e) => {
+  if (e.key === "Enter") commit();
+  if (e.key === "Escape") {
+    editing = null;
+    box.hidden = true;
+    paint();
+  }
+};
+async function readLines(p) {
+  if (!p.doc) return [];
+  const pg = await p.doc.getPage(p.index + 1), { items, styles } = await pg.getTextContent();
+  const [a, b, c, d, e, f] = p.base.transform, lines = [];
+  for (const t of items) {
+    const [m0, m1, m2, m3, m4, m5] = t.transform;
+    const dx = a * m0 + c * m1, dy = b * m0 + d * m1;
+    if (!t.str.trim() || dx <= 0 || Math.abs(dy) > dx / 100) continue;
+    const x = a * m4 + c * m5 + e, base = b * m4 + d * m5 + f, size = Math.round(Math.hypot(m2, m3) * 10) / 10;
+    let name = "";
+    try {
+      name = pg.commonObjs.get(t.fontName).name;
+    } catch {
+    }
+    const last = lines.at(-1), gap = last ? x - (last.x + last.w) : 0;
+    if (last && Math.abs(last.base - base) < 2 && gap > -2 && gap < size) {
+      last.text += (gap > size * 0.2 && !last.text.endsWith(" ") ? " " : "") + t.str;
+      last.w = x + t.width - last.x;
+    } else lines.push({
+      x,
+      base,
+      y: base - size,
+      w: t.width,
+      h: size * 1.3,
+      size,
+      text: t.str,
+      font: styles[t.fontName]?.fontFamily === "serif" ? "Tinos" : "Arimo",
+      bold: /bold/i.test(name),
+      italic: /italic|oblique/i.test(name)
+    });
+  }
+  return lines;
+}
+function colors(p, l) {
+  const c = $("page"), k = c.width / parseFloat(c.style.width) * state.zoom;
+  const [x1, y1] = toView(p, l.x - 1, l.y), [x2, y2] = toView(p, l.x + l.w + 1, l.y + l.h);
+  const data = c.getContext("2d").getImageData(Math.min(x1, x2) * k, Math.min(y1, y2) * k, Math.max(1, Math.abs(x2 - x1) * k), Math.max(1, Math.abs(y2 - y1) * k)).data;
+  const seen = /* @__PURE__ */ new Map();
+  let dark = [0, 0, 0], low = 1e9;
+  for (let i = 0; i < data.length; i += 4) {
+    const rgb = [data[i], data[i + 1], data[i + 2]], key = "#" + rgb.map((n) => n.toString(16).padStart(2, "0")).join("");
+    seen.set(key, (seen.get(key) || 0) + 1);
+    const lum = rgb[0] + rgb[1] + rgb[2];
+    if (lum < low) {
+      low = lum;
+      dark = key;
+    }
+  }
+  return { back: [...seen].sort((m, n) => n[1] - m[1])[0][0], ink: typeof dark === "string" ? dark : "#000000" };
+}
+var spin = (x, y, deg) => {
+  const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  return [x * c - y * s, x * s + y * c];
+};
+async function baseView(p) {
+  if (!p.doc) return { width: 595, height: 842, convertToPdfPoint: (x, y) => [x, 842 - y] };
+  return (await p.doc.getPage(p.index + 1)).getViewport({ scale: 1 });
+}
+function measure(it) {
+  if (it.type !== "text") return;
+  ctx.font = fontOf(it);
+  it.w = ctx.measureText(it.text).width;
+  it.h = it.size * 1.3;
+}
+function paint() {
+  const p = page();
+  if (!p?.base) return;
+  const { width: W, height: H } = p.base, k = state.zoom * (window.devicePixelRatio || 1);
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.clearRect(0, 0, 9999, 9999);
+  if (p.rotate === 90) {
+    ctx.translate(H, 0);
+    ctx.rotate(Math.PI / 2);
+  }
+  if (p.rotate === 180) {
+    ctx.translate(W, H);
+    ctx.rotate(Math.PI);
+  }
+  if (p.rotate === 270) {
+    ctx.translate(0, W);
+    ctx.rotate(-Math.PI / 2);
+  }
+  for (const it of p.items || []) {
+    if (it === editing?.orig) continue;
+    ctx.save();
+    ctx.translate(it.x, it.y);
+    ctx.rotate(-it.a * Math.PI / 180);
+    ctx.fillStyle = it.color;
+    if (it.type === "erase") ctx.fillRect(0, 0, it.w, it.h);
+    else {
+      ctx.font = fontOf(it);
+      ctx.fillText(it.text, 0, it.size);
+      if (it.underline) ctx.fillRect(0, it.size * 1.12, it.w, it.size / 15);
+    }
+    if (it === selected) {
+      ctx.strokeStyle = "#1f8fff";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(0, 0, it.w, it.h);
+    }
+    ctx.restore();
+  }
+  if (tool === "edit") {
+    ctx.strokeStyle = "#1f8fff88";
+    ctx.lineWidth = 0.6;
+    for (const l of p.lines || []) ctx.strokeRect(l.x, l.y, l.w, l.h);
+  }
+}
+async function drawOverlay() {
+  const p = page(), c = $("page");
+  if (!p) return;
+  p.base ||= await baseView(p);
+  if (editing && editing.p !== p) commit();
+  p.lines ||= await readLines(p);
+  if (p !== page()) return;
+  layer.width = c.width;
+  layer.height = c.height;
+  layer.style.width = c.style.width;
+  place();
+  paint();
+}
+function point(e) {
+  const r = layer.getBoundingClientRect(), p = page(), { width: W, height: H } = p.base;
+  const u = (e.clientX - r.left) / state.zoom, v = (e.clientY - r.top) / state.zoom;
+  return { 0: [u, v], 90: [v, H - u], 180: [W - u, H - v], 270: [W - v, u] }[p.rotate];
+}
+function remember() {
+  undoStack.push({ p: page(), items: structuredClone(page().items || []) });
+  redoStack.length = 0;
+}
+function restore(from, to) {
+  const s = from.pop();
+  if (!s) return;
+  to.push({ p: s.p, items: structuredClone(s.p.items || []) });
+  s.p.items = s.items;
+  selected = null;
+  state.current = Math.max(0, state.pages.indexOf(s.p));
+  document.dispatchEvent(new Event("pagechange"));
+}
+var hit = ([x, y]) => [...page().items || []].reverse().find((it) => {
+  const [lx, ly] = spin(x - it.x, y - it.y, it.a);
+  return lx >= 0 && ly >= 0 && lx <= it.w && ly <= it.h;
+});
+layer.onpointerdown = (e) => {
+  const p = page();
+  if (tool === "view" || !p.base) return;
+  const at = point(e);
+  p.items ||= [];
+  if (tool === "text" || tool === "edit") {
+    e.preventDefault();
+    if (editing) {
+      commit();
+      return;
+    }
+    const old = hit(at);
+    if (old?.type === "text") return open(structuredClone(old), old);
+    if (tool === "text") {
+      const st = style(), [dx, dy] = spin(0, -st.size, -p.rotate);
+      return open({ type: "text", x: at[0] + dx, y: at[1] + dy, a: p.rotate, text: "", ...st });
+    }
+    const l = !old && p.lines?.find((l2) => at[0] >= l2.x && at[0] <= l2.x + l2.w && at[1] >= l2.y && at[1] <= l2.y + l2.h);
+    if (!l) return;
+    const { back, ink } = colors(p, l);
+    open(
+      { type: "text", x: l.x, y: l.y, a: 0, text: l.text, size: l.size, font: l.font, bold: l.bold, italic: l.italic, underline: false, color: ink },
+      null,
+      { type: "erase", x: l.x - 1, y: l.y, a: 0, w: l.w + 2, h: l.h, color: back }
+    );
+    return;
+  } else if (tool === "erase") {
+    remember();
+    const c = $("page"), r = layer.getBoundingClientRect(), k = c.width / r.width;
+    const px = c.getContext("2d").getImageData((e.clientX - r.left) * k, (e.clientY - r.top) * k, 1, 1).data;
+    const color = "#" + [...px.slice(0, 3)].map((n) => n.toString(16).padStart(2, "0")).join("");
+    selected = { type: "erase", x: at[0], y: at[1], a: p.rotate, w: 0, h: 0, color };
+    $("color2").value = color;
+    p.items.push(selected);
+    drag = { at };
+  } else {
+    selected = hit(at) || null;
+    if (selected) {
+      remember();
+      drag = { at, x: selected.x, y: selected.y };
+      if (selected.type === "text") show(selected);
+      else $("color2").value = selected.color;
+    }
+  }
+  if (drag) layer.setPointerCapture(e.pointerId);
+  paint();
+};
+layer.onpointermove = (e) => {
+  if (!drag) return;
+  const [x, y] = point(e), [sx, sy] = drag.at;
+  if (tool === "erase") {
+    const a = selected.a, [lx, ly] = spin(x - sx, y - sy, a);
+    const [ox, oy] = spin(Math.min(lx, 0), Math.min(ly, 0), -a);
+    Object.assign(selected, { x: sx + ox, y: sy + oy, w: Math.abs(lx), h: Math.abs(ly) });
+  } else Object.assign(selected, { x: drag.x + x - sx, y: drag.y + y - sy });
+  paint();
+};
+layer.onpointerup = layer.onpointercancel = () => {
+  drag = null;
+};
+for (const b of document.querySelectorAll("[data-tool]")) b.onclick = () => {
+  commit();
+  tool = b.dataset.tool;
+  selected = null;
+  paint();
+  layer.style.touchAction = tool === "erase" || tool === "move" ? "none" : "auto";
+  document.querySelectorAll("[data-tool]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+};
+function restyle() {
+  if (editing) {
+    Object.assign(editing.draft, style());
+    place();
+    box.focus();
+    return;
+  }
+  if (selected?.type !== "text") return;
+  remember();
+  Object.assign(selected, style());
+  measure(selected);
+  paint();
+}
+for (const id of ["font", "size", "color"]) $(id).onchange = restyle;
+for (const id of ["b", "i", "u"]) $(id).onclick = () => {
+  $(id).setAttribute("aria-pressed", $(id).getAttribute("aria-pressed") !== "true");
+  restyle();
+};
+$("color2").onchange = () => {
+  if (selected?.type === "erase") {
+    remember();
+    selected.color = $("color2").value;
+    paint();
+  }
+};
+$("done").onclick = commit;
+$("del").onclick = () => {
+  if (!selected) return;
+  remember();
+  page().items = page().items.filter((i) => i !== selected);
+  selected = null;
+  paint();
+};
+$("undo").onclick = () => commit() ?? restore(undoStack, redoStack);
+$("redo").onclick = () => commit() ?? restore(redoStack, undoStack);
+
+// ../../home/claude/pdfapp/js/viewer.js
+var $2 = (id) => document.getElementById(id);
+var latest = 0;
+async function showPage() {
+  const token = ++latest, p = state.pages[state.current];
+  $2("empty").hidden = !!p;
+  $2("page").hidden = $2("overlay").hidden = !p;
+  $2("fit").textContent = Math.round(state.zoom * 100) + "%";
+  if (!p) return;
+  const buffer = document.createElement("canvas");
+  try {
+    await renderPage(p, buffer, state.zoom);
+  } catch (e) {
+    return say("Could not show the page: " + e.message);
+  }
+  if (token !== latest) return;
+  const c = $2("page");
+  c.width = buffer.width;
+  c.height = buffer.height;
+  c.style.width = buffer.style.width;
+  c.getContext("2d").drawImage(buffer, 0, 0);
+  await drawOverlay();
+}
+function setZoom(z) {
+  state.zoom = Math.min(4, Math.max(0.25, z));
+  showPage();
+}
+
+// ../../home/claude/pdfapp/js/pages.js
+var list = document.getElementById("thumbs");
+var cache = /* @__PURE__ */ new Map();
+function move(i, d) {
+  const j = i + d, a = state.pages;
+  if (j < 0 || j >= a.length) return;
+  [a[i], a[j]] = [a[j], a[i]];
+  state.current = j;
+  refresh();
+}
+function remove(i) {
+  state.pages.splice(i, 1);
+  if (i < state.current) state.current--;
+  state.current = Math.max(0, Math.min(state.current, state.pages.length - 1));
+  refresh();
+}
+function refresh() {
+  list.replaceChildren(...state.pages.map((p, i) => {
+    const li = document.createElement("li");
+    li.className = i === state.current ? "on" : "";
+    const key = p.id + ":" + p.rotate;
+    let c = cache.get(key);
+    if (!c) {
+      c = document.createElement("canvas");
+      cache.set(key, c);
+      renderPage(p, c, 0.2).catch(() => cache.delete(key));
+    }
+    c.onclick = () => {
+      state.current = i;
+      refresh();
+    };
+    li.append(c, document.createElement("br"), `${i + 1} `);
+    for (const [text, label, fn] of [
+      ["\u2191", "Move up", () => move(i, -1)],
+      ["\u2193", "Move down", () => move(i, 1)],
+      ["\u21BB", "Rotate", () => {
+        p.rotate = (p.rotate + 90) % 360;
+        refresh();
+      }],
+      ["\u2715", "Delete", () => remove(i)]
+    ]) {
+      const b = document.createElement("button");
+      b.textContent = text;
+      b.title = label;
+      b.ariaLabel = label;
+      b.onclick = fn;
+      li.append(b);
+    }
+    return li;
+  }));
+  document.getElementById("save").disabled = !state.pages.length;
+  showPage();
+}
+
+// ../../home/claude/pdfapp/js/export.js
+async function drawItems(out, page2, p) {
+  const { rgb, degrees, StandardFonts } = window.PDFLib;
+  const vp = await baseView(p);
+  for (const it of p.items || []) {
+    const r = -it.a * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+    const at = (lx, ly) => vp.convertToPdfPoint(it.x + lx * c - ly * s, it.y + lx * s + ly * c);
+    const o = at(0, 0), u = at(1, 0);
+    const rotate = degrees(Math.atan2(u[1] - o[1], u[0] - o[0]) * 180 / Math.PI);
+    const color = rgb(...[1, 3, 5].map((i) => parseInt(it.color.slice(i, i + 2), 16) / 255));
+    const [x, y] = at(0, it.h), box2 = { x, y, width: it.w, height: it.h, rotate };
+    if (it.type === "erase") {
+      page2.drawRectangle({ ...box2, color });
+      continue;
+    }
+    const std = { Arimo: ["Helvetica", "HelveticaBold", "HelveticaOblique", "HelveticaBoldOblique"], Tinos: ["TimesRoman", "TimesRomanBold", "TimesRomanItalic", "TimesRomanBoldItalic"] }[it.font];
+    try {
+      const font = await out.embedFont(StandardFonts[std[(it.bold ? 1 : 0) + (it.italic ? 2 : 0)]]);
+      font.encodeText(it.text);
+      const [bx, by] = at(0, it.size);
+      page2.drawText(it.text, { x: bx, y: by, size: it.size, font, color, rotate });
+    } catch {
+      await document.fonts.load(fontOf(it), it.text);
+      const w = it.w + it.size / 2, cv = document.createElement("canvas");
+      cv.width = Math.ceil(w * 4);
+      cv.height = Math.ceil(it.h * 4);
+      const g = cv.getContext("2d");
+      g.scale(4, 4);
+      g.font = fontOf(it);
+      g.fillStyle = it.color;
+      g.fillText(it.text, 0, it.size);
+      page2.drawImage(await out.embedPng(cv.toDataURL()), { ...box2, width: w });
+    }
+    if (it.underline) {
+      const [ux, uy] = at(0, it.size * 1.18);
+      page2.drawRectangle({ x: ux, y: uy, width: it.w, height: it.size / 15, rotate, color });
+    }
+  }
+}
+async function savePdf() {
+  commit();
+  const { PDFDocument, degrees } = window.PDFLib;
+  const out = await PDFDocument.create(), loaded = /* @__PURE__ */ new Map();
+  out.setTitle("PDF Editor AI Tools");
+  for (const p of state.pages) {
+    if (!p.doc) {
+      const blank = out.addPage([595, 842]);
+      blank.setRotation(degrees(p.rotate));
+      await drawItems(out, blank, p);
+      continue;
+    }
+    if (!loaded.has(p.bytes)) loaded.set(p.bytes, await PDFDocument.load(p.bytes));
+    const [page2] = await out.copyPages(loaded.get(p.bytes), [p.index]);
+    page2.setRotation(degrees((page2.getRotation().angle + p.rotate) % 360));
+    out.addPage(page2);
+    await drawItems(out, page2, p);
+  }
+  const url = URL.createObjectURL(new Blob([await out.save()], { type: "application/pdf" }));
+  Object.assign(document.createElement("a"), { href: url, download: "edited.pdf" }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 6e4);
+}
+
+// ../../home/claude/pdfapp/js/theme.js
+function initTheme(button) {
+  let theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  try {
+    theme = localStorage.getItem("pdf-editor-ai-tools-theme") || theme;
+  } catch {
+  }
+  const apply = () => {
+    document.documentElement.dataset.theme = theme;
+  };
+  apply();
+  button.onclick = () => {
+    theme = theme === "dark" ? "light" : "dark";
+    apply();
+    try {
+      localStorage.setItem("pdf-editor-ai-tools-theme", theme);
+    } catch {
+    }
+  };
+}
+
+// ../../home/claude/pdfapp/js/main.js
+var $3 = (id) => document.getElementById(id);
+async function open2(files) {
+  const failed = [];
+  say("Opening\u2026");
+  for (const f of files) {
+    try {
+      await addPdf(f);
+    } catch {
+      failed.push(f.name);
+    }
+  }
+  say(failed.length ? `Could not open: ${failed.join(", ")}. Check whether the file is damaged or password protected.` : "");
+  refresh();
+}
+initTheme($3("theme"));
+document.addEventListener("pagechange", refresh);
+$3("file").onchange = async (e) => {
+  await open2([...e.target.files]);
+  e.target.value = "";
+};
+$3("viewer").ondragover = (e) => e.preventDefault();
+$3("viewer").ondrop = (e) => {
+  e.preventDefault();
+  open2([...e.dataTransfer.files]);
+};
+$3("blank").onclick = () => {
+  const at = state.pages.length ? state.current + 1 : 0;
+  state.pages.splice(at, 0, { id: state.nextId++, doc: null, rotate: 0 });
+  state.current = at;
+  refresh();
+};
+$3("zoomIn").onclick = () => setZoom(state.zoom * 1.25);
+$3("zoomOut").onclick = () => setZoom(state.zoom / 1.25);
+$3("fit").onclick = () => setZoom(1);
+$3("save").onclick = () => savePdf().catch((e) => say("Could not save (the PDF may be encrypted): " + e.message));
+</script>
 </body>
 </html>
