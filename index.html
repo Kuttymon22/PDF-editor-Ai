@@ -42,8 +42,8 @@ nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid v
 </head>
 <body>
 <header>
-  <h1>PDF Editor AI Tools <small>v6</small></h1>
-  <label class="btn primary">Open PDF<input id="file" type="file" accept="application/pdf" multiple hidden></label>
+  <h1>PDF Editor AI Tools <small>v7</small></h1>
+  <label class="btn primary">Open PDF / Image<input id="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple hidden></label>
   <button id="blank">Blank page</button>
   <button id="save" disabled>Save PDF</button>
   <span class="gap"></span>
@@ -56,6 +56,8 @@ nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid v
   <button data-tool="view" aria-pressed="true">View</button>
   <button data-tool="edit" aria-pressed="false">Edit text</button>
   <button id="ocr">Scan text (OCR)</button>
+  <button data-tool="tick" aria-pressed="false">Tick</button>
+  <select id="mark" aria-label="Tick style"><option value="tick">✓ Tick</option><option value="cross">✗ Cross</option><option value="dot">● Dot</option><option value="box">☐ Clear box</option></select>
   <button data-tool="erase" aria-pressed="false">Erase</button>
   <button data-tool="text" aria-pressed="false">Add text</button>
   <button data-tool="move" aria-pressed="false">Move / Select</button>
@@ -193,6 +195,79 @@ var redoStack = [];
 var page = () => state.pages[state.current];
 var fontOf = (it) => `${it.italic ? "italic " : ""}${it.bold ? "bold " : ""}${it.size}px "${it.font || "Arimo"}", "Noto Sans Malayalam", "Noto Sans Devanagari", sans-serif`;
 var editing = null;
+var MARKS = {
+  // line segments in a 1 x 1 square
+  tick: [[0.12, 0.55, 0.4, 0.82], [0.4, 0.82, 0.9, 0.15]],
+  cross: [[0.15, 0.15, 0.85, 0.85], [0.85, 0.15, 0.15, 0.85]],
+  dot: [],
+  box: [[0, 0, 1, 0], [1, 0, 1, 1], [1, 1, 0, 1], [0, 1, 0, 0]]
+};
+function paintMark(it) {
+  ctx.save();
+  ctx.scale(it.w, it.h);
+  if (it.shape === "box") {
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(-0.25, -0.25, 1.5, 1.5);
+  }
+  ctx.fillStyle = ctx.strokeStyle = it.shape === "box" ? "#000" : it.color;
+  ctx.lineWidth = it.shape === "box" ? 0.08 : 0.14;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (const [x1, y1, x2, y2] of MARKS[it.shape]) {
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+  }
+  ctx.stroke();
+  if (it.shape === "dot") {
+    ctx.beginPath();
+    ctx.arc(0.5, 0.5, 0.32, 0, 7);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+function findBox(cx, cy) {
+  const c = $("page"), k = c.width / layer.getBoundingClientRect().width, unit = state.zoom * k;
+  const R = Math.round(20 * unit), N = R * 2 + 1;
+  const d = c.getContext("2d").getImageData(Math.round(cx * k) - R, Math.round(cy * k) - R, N, N).data;
+  const light = (i) => d[i * 4 + 3] > 0 && d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2] > 480;
+  const start = R * N + R, seen = new Uint8Array(N * N), stack = [start];
+  if (!light(start)) return null;
+  let x1 = R, x2 = R, y1 = R, y2 = R;
+  seen[start] = 1;
+  while (stack.length) {
+    const i = stack.pop(), x = i % N, y = (i - x) / N;
+    if (!x || !y || x === N - 1 || y === N - 1) return null;
+    x1 = Math.min(x1, x);
+    x2 = Math.max(x2, x);
+    y1 = Math.min(y1, y);
+    y2 = Math.max(y2, y);
+    for (const n of [i - 1, i + 1, i - N, i + N]) if (!seen[n] && light(n)) {
+      seen[n] = 1;
+      stack.push(n);
+    }
+  }
+  const w = (x2 - x1 + 1) / unit, h = (y2 - y1 + 1) / unit;
+  if (w < 4 || h < 4 || w > 30 || h > 30) return null;
+  return { x: cx + ((x1 + x2) / 2 - R) / unit * state.zoom, y: cy + ((y1 + y2) / 2 - R) / unit * state.zoom, size: Math.min(w, h) };
+}
+function addMark(e) {
+  const p = page(), at = point(e), old = hit(at);
+  p.items ||= [];
+  if (old?.type === "mark") {
+    remember();
+    p.items = p.items.filter((i) => i !== old);
+    selected = null;
+    return paint();
+  }
+  const r = layer.getBoundingClientRect(), shape = $("mark").value;
+  const found = shape === "box" ? null : findBox(e.clientX - r.left, e.clientY - r.top);
+  const size = found?.size || +$("size").value || 12;
+  const [mx, my] = found ? point({ clientX: r.left + found.x, clientY: r.top + found.y }) : at;
+  const [dx, dy] = spin(-size / 2, -size / 2, -p.rotate);
+  remember();
+  p.items.push({ type: "mark", shape, x: mx + dx, y: my + dy, a: p.rotate, w: size, h: size, color: $("color").value });
+  paint();
+}
 var box = document.createElement("input");
 box.id = "inline";
 box.hidden = true;
@@ -366,7 +441,8 @@ function paint() {
     ctx.translate(it.x, it.y);
     ctx.rotate(-it.a * Math.PI / 180);
     ctx.fillStyle = it.color;
-    if (it.type === "erase") ctx.fillRect(0, 0, it.w, it.h);
+    if (it.type === "mark") paintMark(it);
+    else if (it.type === "erase") ctx.fillRect(0, 0, it.w, it.h);
     else {
       ctx.font = fontOf(it);
       ctx.fillText(it.text, 0, it.size);
@@ -439,6 +515,7 @@ function down(e) {
   if (tool === "view" || !p.base) return;
   const at = point(e);
   p.items ||= [];
+  if (tool === "tick") return addMark(e);
   if (tool === "text" || tool === "edit") {
     if (editing) {
       commit();
@@ -474,18 +551,19 @@ function down(e) {
       remember();
       drag = { at, x: selected.x, y: selected.y };
       if (selected.type === "text") show(selected);
-      else $("color2").value = selected.color;
+      else if (selected.type === "erase") $("color2").value = selected.color;
     }
   }
   if (drag) layer.setPointerCapture(e.pointerId);
   paint();
 }
 var typing = () => tool === "text" || tool === "edit";
+var tapping = () => typing() || tool === "tick";
 layer.onpointerdown = (e) => {
-  if (!typing()) down(e);
+  if (!tapping()) down(e);
 };
 layer.onclick = (e) => {
-  if (typing()) down(e);
+  if (tapping()) down(e);
 };
 layer.onpointermove = (e) => {
   if (!drag) return;
@@ -656,6 +734,22 @@ async function drawItems(out, page2, p) {
     const rotate = degrees(Math.atan2(u[1] - o[1], u[0] - o[0]) * 180 / Math.PI);
     const color = rgb(...[1, 3, 5].map((i) => parseInt(it.color.slice(i, i + 2), 16) / 255));
     const [x, y] = at(0, it.h), box2 = { x, y, width: it.w, height: it.h, rotate };
+    if (it.type === "mark") {
+      const black = rgb(0, 0, 0), ink = it.shape === "box" ? black : color;
+      if (it.shape === "box") {
+        const [bx, by] = at(-it.w * 0.25, it.h * 1.25);
+        page2.drawRectangle({ x: bx, y: by, width: it.w * 1.5, height: it.h * 1.5, rotate, color: rgb(1, 1, 1) });
+      }
+      for (const [x1, y1, x2, y2] of MARKS[it.shape]) {
+        const a = at(x1 * it.w, y1 * it.h), b = at(x2 * it.w, y2 * it.h);
+        page2.drawLine({ start: { x: a[0], y: a[1] }, end: { x: b[0], y: b[1] }, thickness: it.w * (it.shape === "box" ? 0.08 : 0.14), color: ink });
+      }
+      if (it.shape === "dot") {
+        const [mx, my] = at(it.w / 2, it.h / 2);
+        page2.drawCircle({ x: mx, y: my, size: it.w * 0.32, color });
+      }
+      continue;
+    }
     if (it.type === "erase") {
       page2.drawRectangle({ ...box2, color });
       continue;
@@ -730,12 +824,26 @@ function initTheme(button) {
 
 // ../../home/claude/pdfapp/js/main.js
 var $3 = (id) => document.getElementById(id);
+async function imageToPdf(file) {
+  const img = await createImageBitmap(file);
+  const s = Math.min(1, 2500 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+  c.width = img.width * s;
+  c.height = img.height * s;
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const doc = await window.PDFLib.PDFDocument.create();
+  const width = c.width > c.height ? 842 : 595, height = width * c.height / c.width;
+  doc.addPage([width, height]).drawImage(await doc.embedJpg(c.toDataURL("image/jpeg", 0.92)), { x: 0, y: 0, width, height });
+  return new File([await doc.save()], file.name + ".pdf", { type: "application/pdf" });
+}
 async function open2(files) {
   const failed = [];
   say("Opening\u2026");
   for (const f of files) {
     try {
-      await addPdf(f);
+      await addPdf(f.type.startsWith("image/") ? await imageToPdf(f) : f);
     } catch {
       failed.push(f.name);
     }
