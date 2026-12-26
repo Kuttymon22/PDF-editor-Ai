@@ -20,10 +20,21 @@
   <button id="zoomIn" aria-label="Zoom in">+</button>
   <button id="theme" aria-label="Toggle theme">◐</button>
 </header>
+<nav aria-label="Edit tools">
+  <button data-tool="view" aria-pressed="true">View</button>
+  <button data-tool="erase" aria-pressed="false">Erase</button>
+  <button data-tool="text" aria-pressed="false">Add text</button>
+  <button data-tool="move" aria-pressed="false">Move / Select</button>
+  <input id="text" placeholder="Type text, then tap the page" aria-label="Text">
+  <input id="size" type="number" value="12" min="6" max="96" aria-label="Font size">
+  <input id="color" type="color" value="#000000" aria-label="Text color">
+  <input id="color2" type="color" value="#ffffff" aria-label="Erase fill color">
+  <button id="del">Delete item</button><button id="undo">Undo</button><button id="redo">Redo</button>
+</nav>
 <p id="status" role="status"></p>
 <main>
   <ol id="thumbs"></ol>
-  <section id="viewer"><p id="empty">Open a PDF, or drag and drop one here.</p><canvas id="page" hidden></canvas></section>
+  <section id="viewer"><p id="empty">Open a PDF, or drag and drop one here.</p><div id="sheet"><canvas id="page" hidden></canvas><canvas id="overlay" hidden></canvas></div></section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script type="module" src="js/main.js"></script>
