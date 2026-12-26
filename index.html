@@ -42,7 +42,7 @@ nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid v
 </head>
 <body>
 <header>
-  <h1>PDF Editor AI Tools <small>v3</small></h1>
+  <h1>PDF Editor AI Tools <small>v4</small></h1>
   <label class="btn primary">Open PDF<input id="file" type="file" accept="application/pdf" multiple hidden></label>
   <button id="blank">Blank page</button>
   <button id="save" disabled>Save PDF</button>
@@ -199,7 +199,12 @@ box.onkeydown = (e) => {
 };
 async function readLines(p) {
   if (!p.doc) return [];
-  const pg = await p.doc.getPage(p.index + 1), { items, styles } = await pg.getTextContent();
+  const pg = await p.doc.getPage(p.index + 1), items = [], styles = {};
+  const reader = pg.streamTextContent().getReader();
+  for (let r; !(r = await reader.read()).done; ) {
+    items.push(...r.value.items);
+    Object.assign(styles, r.value.styles);
+  }
   const [a, b, c, d, e, f] = p.base.transform, lines = [];
   for (const t of items) {
     const [m0, m1, m2, m3, m4, m5] = t.transform;
@@ -309,7 +314,11 @@ async function drawOverlay() {
   if (!p) return;
   p.base ||= await baseView(p);
   if (editing && editing.p !== p) commit();
-  p.lines ||= await readLines(p);
+  try {
+    p.lines ||= await readLines(p);
+  } catch (err) {
+    say("Could not read the text on this page: " + err.message);
+  }
   if (p !== page()) return;
   layer.width = c.width;
   layer.height = c.height;
@@ -339,13 +348,12 @@ var hit = ([x, y]) => [...page().items || []].reverse().find((it) => {
   const [lx, ly] = spin(x - it.x, y - it.y, it.a);
   return lx >= 0 && ly >= 0 && lx <= it.w && ly <= it.h;
 });
-layer.onpointerdown = (e) => {
+function down(e) {
   const p = page();
   if (tool === "view" || !p.base) return;
   const at = point(e);
   p.items ||= [];
   if (tool === "text" || tool === "edit") {
-    e.preventDefault();
     if (editing) {
       commit();
       return;
@@ -356,7 +364,7 @@ layer.onpointerdown = (e) => {
       const st = style(), [dx, dy] = spin(0, -st.size, -p.rotate);
       return open({ type: "text", x: at[0] + dx, y: at[1] + dy, a: p.rotate, text: "", ...st });
     }
-    const l = !old && p.lines?.find((l2) => at[0] >= l2.x && at[0] <= l2.x + l2.w && at[1] >= l2.y && at[1] <= l2.y + l2.h);
+    const l = !old && p.lines?.filter((l2) => at[0] >= l2.x - 8 && at[0] <= l2.x + l2.w + 8 && at[1] >= l2.y - 8 && at[1] <= l2.y + l2.h + 8).sort((m, n) => Math.abs(at[1] - m.y - m.h / 2) - Math.abs(at[1] - n.y - n.h / 2))[0];
     if (!l) return;
     const { back, ink } = colors(p, l);
     open(
@@ -385,6 +393,13 @@ layer.onpointerdown = (e) => {
   }
   if (drag) layer.setPointerCapture(e.pointerId);
   paint();
+}
+var typing = () => tool === "text" || tool === "edit";
+layer.onpointerdown = (e) => {
+  if (!typing()) down(e);
+};
+layer.onclick = (e) => {
+  if (typing()) down(e);
 };
 layer.onpointermove = (e) => {
   if (!drag) return;
@@ -402,6 +417,9 @@ layer.onpointerup = layer.onpointercancel = () => {
 for (const b of document.querySelectorAll("[data-tool]")) b.onclick = () => {
   commit();
   tool = b.dataset.tool;
+  layer.style.cursor = typing() ? "text" : "default";
+  if (tool === "edit" && page()) say(page().lines?.length ? "Tap a blue box to edit that line." : "No editable text found on this page. It may be a scan or a picture of text.");
+  else say();
   selected = null;
   paint();
   layer.style.touchAction = tool === "erase" || tool === "move" ? "none" : "auto";
