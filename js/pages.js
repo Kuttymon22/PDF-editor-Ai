@@ -32,10 +32,10 @@ export function refresh() {
     c.onclick = () => { state.current = i; refresh(); };
     li.append(c, document.createElement('br'), `${i + 1} `);
     for (const [text, label, fn] of [
-      ['↑', 'മുകളിലേക്ക്', () => move(i, -1)],
-      ['↓', 'താഴേക്ക്', () => move(i, 1)],
-      ['↻', 'തിരിക്കുക', () => { p.rotate = (p.rotate + 90) % 360; refresh(); }],
-      ['✕', 'ഒഴിവാക്കുക', () => remove(i)]
+      ['↑', 'Move up', () => move(i, -1)],
+      ['↓', 'Move down', () => move(i, 1)],
+      ['↻', 'Rotate', () => { p.rotate = (p.rotate + 90) % 360; refresh(); }],
+      ['✕', 'Delete', () => remove(i)]
     ]) {
       const b = document.createElement('button');
       b.textContent = text; b.title = label; b.ariaLabel = label; b.onclick = fn;
