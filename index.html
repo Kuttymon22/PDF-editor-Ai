@@ -1,27 +1,29 @@
 <!doctype html>
-<html lang="ml">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PDF മേശ</title>
+<title>PDF Editor AI Tools</title>
+<meta name="application-name" content="PDF Editor AI Tools">
+<meta name="description" content="PDF Editor AI Tools: open, reorder, rotate and save PDF pages in your browser.">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header>
-  <strong>PDF മേശ</strong>
-  <label class="btn primary">PDF തുറക്കുക<input id="file" type="file" accept="application/pdf" multiple hidden></label>
-  <button id="blank">ഒഴിഞ്ഞ പേജ്</button>
-  <button id="save" disabled>PDF സേവ്</button>
+  <h1>PDF Editor AI Tools</h1>
+  <label class="btn primary">Open PDF<input id="file" type="file" accept="application/pdf" multiple hidden></label>
+  <button id="blank">Blank page</button>
+  <button id="save" disabled>Save PDF</button>
   <span class="gap"></span>
-  <button id="zoomOut" aria-label="ചെറുതാക്കുക">−</button>
+  <button id="zoomOut" aria-label="Zoom out">−</button>
   <button id="fit">100%</button>
-  <button id="zoomIn" aria-label="വലുതാക്കുക">+</button>
-  <button id="theme" aria-label="തീം മാറ്റുക">◐</button>
+  <button id="zoomIn" aria-label="Zoom in">+</button>
+  <button id="theme" aria-label="Toggle theme">◐</button>
 </header>
 <p id="status" role="status"></p>
 <main>
   <ol id="thumbs"></ol>
-  <section id="viewer"><p id="empty">ഒരു PDF തുറക്കുക, അല്ലെങ്കിൽ ഇങ്ങോട്ട് വലിച്ചിടുക.</p><canvas id="page" hidden></canvas></section>
+  <section id="viewer"><p id="empty">Open a PDF, or drag and drop one here.</p><canvas id="page" hidden></canvas></section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script type="module" src="js/main.js"></script>
