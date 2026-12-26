@@ -47,11 +47,15 @@ nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid v
 #chat p{max-width:85%;width:fit-content;padding:8px 12px;border-radius:12px;background:var(--panel);overflow-wrap:anywhere}
 #chat p.me{margin-left:auto;background:var(--accent);color:#fff}
 #aiFiles{padding:0;list-style:none;overflow-wrap:anywhere}
+#keyBox[hidden]{display:none}#key{flex:1;min-width:0;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:6px}
+#wave{flex:1;min-width:0;height:36px;color:var(--accent)}
+#wave[hidden],#msg[hidden]{display:none}
+#keyBox{background:var(--panel);border-top:1px solid var(--line)}#keyBox ol{margin:8px 0 0}#keyBox a{color:var(--accent)}
 </style>
 </head>
 <body>
 <header>
-  <h1>PDF Editor AI Tools <small>v8</small></h1>
+  <h1>PDF Editor AI Tools <small>v10</small></h1>
   <label class="btn primary">Open PDF / Image<input id="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple hidden></label>
   <button id="aiOpen">✨ AI</button>
   <button id="blank">Blank page</button>
@@ -84,17 +88,25 @@ nav select{font:inherit;color:inherit;background:var(--panel);border:1px solid v
   <section id="viewer"><p id="empty">Open a PDF, or drag and drop one here.</p><div id="sheet"><canvas id="page" hidden></canvas><canvas id="overlay" hidden></canvas></div></section>
 </main>
 <div id="ai" role="dialog" aria-label="AI assistant" hidden>
-  <div class="bar"><button id="aiBack">← Back</button><strong>AI Assistant</strong></div>
+  <div class="bar"><button id="aiBack">← Back</button><strong>AI Assistant</strong><span class="gap"></span><button id="keyBtn" >✦ Gemini</button></div>
+  <div id="keyBox" hidden>
+    <ol>
+      <li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> and sign in.</li>
+      <li>Create an API key and copy it.</li>
+      <li>Paste it below and tap Set.</li>
+    </ol>
+    <div class="bar"><input id="key" type="password" placeholder="Paste API key" aria-label="Gemini API key" autocomplete="off"><button id="keySave">Set</button><button id="keyRemove">Remove</button></div>
+  </div>
   <div id="chat">
     <label class="btn primary">Upload data<input id="aiFile" type="file" multiple hidden accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt"></label>
     <p class="bot">Add ID cards, documents or sheets here, then tell me what to fill.</p>
     <ul id="aiFiles"></ul>
   </div>
   <div class="bar">
-    <select id="lang" aria-label="Voice language"><option value="en-IN">EN</option><option value="ml-IN">ML</option><option value="hi-IN">HI</option></select>
     <button id="mic" aria-pressed="false" aria-label="Voice input">🎤</button>
+    <canvas id="wave" hidden></canvas><span id="time" hidden></span>
     <input id="msg" placeholder="Type a message" aria-label="Message">
-    <button id="send" class="primary">Send</button>
+    <button id="send" class="primary" aria-label="Send">➤</button>
   </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
@@ -798,27 +810,117 @@ $3("send").onclick = send;
 $3("msg").onkeydown = (e) => {
   if (e.key === "Enter" && !e.isComposing) send();
 };
-var Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-var listening = null;
-$3("mic").onclick = () => {
-  if (listening) return listening.stop();
-  if (!Speech) return bubble("Voice input is not supported in this browser. Try Chrome.", "bot");
-  const rec = new Speech(), before = $3("msg").value;
-  rec.lang = $3("lang").value;
-  rec.interimResults = true;
-  rec.onresult = (e) => {
-    $3("msg").value = (before + " " + [...e.results].map((r) => r[0].transcript).join("")).trim();
-  };
-  rec.onerror = (e) => bubble(e.error === "not-allowed" ? "Microphone permission was blocked. Allow it in your browser settings." : "Voice input failed: " + e.error, "bot");
-  rec.onend = () => {
-    listening = null;
-    $3("mic").setAttribute("aria-pressed", "false");
-  };
-  listening = rec;
-  $3("mic").setAttribute("aria-pressed", "true");
-  rec.start();
+var apiKey = "";
+try {
+  localStorage.removeItem("pdf-editor-ai-tools-gemini-key");
+} catch {
+}
+function setKey(value) {
+  apiKey = value;
+  $3("key").value = "";
+  $3("keyBox").hidden = true;
+  $3("keyBtn").textContent = value ? "\u2726 Gemini \u2713" : "\u2726 Gemini";
+  bubble(value ? "Gemini is ready until you close or refresh this page." : "API key removed.", "bot");
+}
+$3("keyBtn").onclick = () => {
+  $3("keyBox").hidden = !$3("keyBox").hidden;
 };
-$3("aiBack").addEventListener("click", () => listening?.stop());
+$3("keySave").onclick = () => {
+  const v = $3("key").value.trim();
+  if (v) setKey(v);
+  else $3("key").focus();
+};
+$3("keyRemove").onclick = () => setKey("");
+async function transcribe(blob) {
+  const data = await new Promise((done, fail) => {
+    const r = new FileReader();
+    r.onload = () => done(r.result.split(",")[1]);
+    r.onerror = fail;
+    r.readAsDataURL(blob);
+  });
+  const type = blob.type.split(";")[0].replace("audio/mp4", "audio/m4a") || "audio/webm";
+  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1:generateContent", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({ contents: [{ parts: [{ inlineData: { mimeType: type, data } }] }] })
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error?.message || "request failed (" + res.status + ")");
+  return (json.candidates?.[0]?.content?.parts || []).map((p) => p.text || p.audioTranscription?.text || "").join(" ").trim();
+}
+var rec = null;
+var starting = false;
+function setRecording(on) {
+  $3("wave").hidden = $3("time").hidden = !on;
+  $3("msg").hidden = on;
+  $3("send").disabled = on;
+  $3("mic").textContent = on ? "\u25A0" : "\u{1F3A4}";
+  $3("mic").setAttribute("aria-pressed", on);
+}
+async function record() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  if ($3("ai").hidden) return stream.getTracks().forEach((t) => t.stop());
+  const audio = new (window.AudioContext || window.webkitAudioContext)(), analyser = audio.createAnalyser();
+  analyser.fftSize = 256;
+  audio.createMediaStreamSource(stream).connect(analyser);
+  audio.resume();
+  const recorder = new MediaRecorder(stream), chunks = [], levels = [], start = Date.now();
+  const samples = new Uint8Array(analyser.fftSize);
+  setRecording(true);
+  const timer = setInterval(() => {
+    analyser.getByteTimeDomainData(samples);
+    levels.push(Math.max(...samples.map((v) => Math.abs(v - 128))) / 128);
+    const c = $3("wave"), g = c.getContext("2d");
+    c.width = c.clientWidth;
+    c.height = 36;
+    g.fillStyle = getComputedStyle(c).color;
+    levels.slice(-Math.floor(c.width / 5)).reverse().forEach((v, i) => {
+      const h = Math.max(3, Math.min(36, v * 90));
+      g.fillRect(c.width - 4 - i * 5, 18 - h / 2, 3, h);
+    });
+    const sec = Math.floor((Date.now() - start) / 1e3);
+    $3("time").textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    if (sec >= 120) recorder.stop();
+  }, 80);
+  recorder.ondataavailable = (e) => chunks.push(e.data);
+  recorder.onstop = async () => {
+    clearInterval(timer);
+    stream.getTracks().forEach((t) => t.stop());
+    audio.close();
+    rec = null;
+    setRecording(false);
+    $3("mic").disabled = true;
+    $3("msg").placeholder = "Writing your words\u2026";
+    try {
+      const text = await transcribe(new Blob(chunks, { type: recorder.mimeType }));
+      if (text) $3("msg").value = ($3("msg").value + " " + text).trim();
+      else bubble("I could not hear any words. Please try again.", "bot");
+    } catch (err) {
+      bubble("Voice typing failed: " + err.message, "bot");
+    }
+    $3("mic").disabled = false;
+    $3("msg").placeholder = "Type a message";
+  };
+  recorder.start();
+  rec = recorder;
+}
+$3("mic").onclick = async () => {
+  if (rec) return rec.stop();
+  if (starting) return;
+  if (!apiKey) {
+    $3("keyBox").hidden = false;
+    return bubble("Add your Gemini API key first (\u2726 Gemini button above).", "bot");
+  }
+  starting = true;
+  try {
+    await record();
+  } catch (err) {
+    setRecording(false);
+    bubble(err.name === "NotAllowedError" ? "Microphone permission was blocked. Allow it in your browser settings." : "Could not record: " + err.message, "bot");
+  }
+  starting = false;
+};
+addEventListener("popstate", () => rec?.stop());
 
 // ../../home/claude/pdfapp/js/export.js
 async function drawItems(out, page2, p) {
