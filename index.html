@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-KE8DTlyZ+21bbSWmaqZV6MgFUzvyn0eYHvyxYdKq8Gs=' 'wasm-unsafe-eval' blob: https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/ https://cdn.jsdelivr.net/npm/; worker-src blob: https://cdnjs.cloudflare.com; connect-src https://cdn.jsdelivr.net/npm/ https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/ blob: data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data: blob:; img-src data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-FlMpniMHM5fUAiut86I6D+H1spNLGlpOHQmXry62UE4=' 'wasm-unsafe-eval' blob: https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/ https://cdn.jsdelivr.net/npm/; worker-src blob: https://cdnjs.cloudflare.com; connect-src https://cdn.jsdelivr.net/npm/ https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/ blob: data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data: blob:; img-src data: blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PDF Editor AI Tools</title>
@@ -74,11 +74,15 @@ main{flex:1;display:flex;min-height:0}
 .tools{gap:2px;padding:6px}
 .tools>.tool{flex:1 0 auto;min-width:48px;max-width:96px;padding:4px 1px;font-size:11px}
 #thumbs button{min-width:28px;padding:0 4px;margin:2px 0}#thumbs br+*{margin-left:2px}@media(max-width:600px){#thumbs li{flex-basis:146px;white-space:nowrap}}
+.tools>.tool{flex:1 1 0;min-width:0;white-space:normal;line-height:1.15;justify-content:flex-start;padding:6px 0}
+#photoBar{background:var(--panel);border-bottom:1px solid var(--line)}
+#cropBox{position:fixed;inset:0;z-index:20;background:#000d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+#cropCanvas{touch-action:none;max-width:calc(100% - 24px)}
 </style>
 </head>
 <body>
 <header>
-  <div class="brand"><h1>PDF Editor AI Tools <small>v15</small></h1><button id="theme" class="icon" aria-label="Toggle theme">◐</button></div>
+  <div class="brand"><h1>PDF Editor AI Tools <small>v17</small></h1><button id="theme" class="icon" aria-label="Toggle theme">◐</button></div>
   <div class="actions">
     <label class="btn primary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v4h16v-4"/></svg><span>Open</span><input id="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple hidden></label>
     <button id="save" class="primary save" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12m0 0-5-5m5 5 5-5M4 20h16"/></svg><span>Save PDF</span></button>
@@ -94,8 +98,10 @@ main{flex:1;display:flex;min-height:0}
     <button class="tool" data-tool="tick" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4Zm4 8 3 3 5-6"/></svg><span>Tick</span></button>
     <button class="tool" data-tool="erase" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20h12M5 16l9-11 6 5-8 10H8Z"/></svg><span>Erase</span></button>
     <button class="tool" data-tool="move" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg><span>Move</span></button>
+    <button id="photo" class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4Zm0 11 5-5 4 4 3-3 4 4M15.5 9.5h.01"/></svg><span>Add photo</span></button>
     <button id="ocr" class="tool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8M8 12h8M8 15h5"/></svg><span>Scan OCR</span></button>
   </div>
+  <div class="row" id="photoMenu" hidden><label class="btn">Passport 35×45 mm<input type="file" accept="image/jpeg,image/png,image/webp" data-photo="passport" hidden></label><label class="btn">Stamp 20×25 mm<input type="file" accept="image/jpeg,image/png,image/webp" data-photo="stamp" hidden></label><label class="btn">Original shape<input type="file" accept="image/jpeg,image/png,image/webp" data-photo="original" hidden></label></div>
   <div class="row format">
     <button id="done" class="primary">Done ✓</button>
     <div class="group"><button id="undo" aria-label="Undo">↶</button><button id="redo" aria-label="Redo">↷</button></div>
@@ -108,7 +114,9 @@ main{flex:1;display:flex;min-height:0}
     <button id="del" class="danger">Delete</button>
   </div>
 </nav>
+<div class="row" id="photoBar" hidden><button id="smaller">− Smaller</button><button id="bigger">+ Larger</button><button id="crop" class="primary">✂ Crop</button></div>
 <p id="status" role="status"></p>
+<div id="cropBox" role="dialog" aria-label="Crop photo" hidden><canvas id="cropCanvas"></canvas><div class="row"><button id="cropCancel">Cancel</button><button id="cropOk" class="primary">Apply crop</button></div></div>
 <main>
   <ol id="thumbs"></ol>
   <section id="viewer">
@@ -150,6 +158,80 @@ async function renderPage(p, canvas, scale, dpr = window.devicePixelRatio || 1) 
   ctx2.fillStyle = "#fff";
   ctx2.fillRect(0, 0, canvas.width, canvas.height);
   if (page2) await page2.render({ canvasContext: ctx2, viewport: vp, transform: [dpr, 0, 0, dpr, 0, 0] }).promise;
+}
+
+// ../../home/claude/pdfapp/js/crop.js
+var $ = (id) => document.getElementById(id);
+async function crop(src) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const c = $("cropCanvas"), g = c.getContext("2d");
+  const s = Math.min((innerWidth - 40) / img.width, innerHeight * 0.65 / img.height, 1.5);
+  c.width = img.width * s;
+  c.height = img.height * s;
+  let x1 = c.width * 0.05, y1 = c.height * 0.05, x2 = c.width * 0.95, y2 = c.height * 0.95, drag2 = null;
+  const paint2 = () => {
+    g.drawImage(img, 0, 0, c.width, c.height);
+    g.fillStyle = "#0009";
+    g.fillRect(0, 0, c.width, y1);
+    g.fillRect(0, y2, c.width, c.height - y2);
+    g.fillRect(0, y1, x1, y2 - y1);
+    g.fillRect(x2, y1, c.width - x2, y2 - y1);
+    g.strokeStyle = "#fff";
+    g.lineWidth = 2;
+    g.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    g.fillStyle = "#1f8fff";
+    for (const x of [x1, x2]) for (const y of [y1, y2]) g.fillRect(x - 9, y - 9, 18, 18);
+  };
+  const at = (e) => {
+    const r = c.getBoundingClientRect();
+    return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height];
+  };
+  c.onpointerdown = (e) => {
+    const [x, y] = at(e);
+    const left = Math.abs(x - x1) < 32, right = Math.abs(x - x2) < 32, top = Math.abs(y - y1) < 32, bottom = Math.abs(y - y2) < 32;
+    drag2 = { x, y, left, right: right && !left, top, bottom: bottom && !top, move: !(left || right || top || bottom) };
+    c.setPointerCapture(e.pointerId);
+  };
+  c.onpointermove = (e) => {
+    if (!drag2) return;
+    const [x, y] = at(e), dx = x - drag2.x, dy = y - drag2.y;
+    drag2.x = x;
+    drag2.y = y;
+    if (drag2.move) {
+      const mx = Math.max(-x1, Math.min(dx, c.width - x2)), my = Math.max(-y1, Math.min(dy, c.height - y2));
+      x1 += mx;
+      x2 += mx;
+      y1 += my;
+      y2 += my;
+    } else {
+      if (drag2.left) x1 = Math.max(0, Math.min(x1 + dx, x2 - 30));
+      if (drag2.right) x2 = Math.min(c.width, Math.max(x2 + dx, x1 + 30));
+      if (drag2.top) y1 = Math.max(0, Math.min(y1 + dy, y2 - 30));
+      if (drag2.bottom) y2 = Math.min(c.height, Math.max(y2 + dy, y1 + 30));
+    }
+    paint2();
+  };
+  c.onpointerup = c.onpointercancel = () => {
+    drag2 = null;
+  };
+  paint2();
+  $("cropBox").hidden = false;
+  return new Promise((done) => {
+    const finish = (value) => {
+      $("cropBox").hidden = true;
+      done(value);
+    };
+    $("cropCancel").onclick = () => finish(null);
+    $("cropOk").onclick = () => {
+      const out = document.createElement("canvas");
+      out.width = Math.round((x2 - x1) / s);
+      out.height = Math.round((y2 - y1) / s);
+      out.getContext("2d").drawImage(img, x1 / s, y1 / s, out.width, out.height, 0, 0, out.width, out.height);
+      finish({ src: out.toDataURL(src.startsWith("data:image/png") ? "image/png" : "image/jpeg", 0.92), ratio: out.width / out.height });
+    };
+  });
 }
 
 // ../../home/claude/pdfapp/js/ocr.js
@@ -227,8 +309,8 @@ async function ocrLines(p, onProgress) {
 }
 
 // ../../home/claude/pdfapp/js/editor.js
-var $ = (id) => document.getElementById(id);
-var layer = $("overlay");
+var $2 = (id) => document.getElementById(id);
+var layer = $2("overlay");
 var ctx = layer.getContext("2d");
 var tool = "view";
 var selected = null;
@@ -238,6 +320,17 @@ var redoStack = [];
 var page = () => state.pages[state.current];
 var fontOf = (it) => `${it.italic ? "italic " : ""}${it.bold ? "bold " : ""}${it.size}px "${it.font || "Arimo"}", "Noto Sans Malayalam", "Noto Sans Devanagari", sans-serif`;
 var editing = null;
+var pictures = /* @__PURE__ */ new Map();
+function picture(src) {
+  let img = pictures.get(src);
+  if (!img) {
+    img = new Image();
+    img.onload = () => paint();
+    img.src = src;
+    pictures.set(src, img);
+  }
+  return img;
+}
 var MARKS = {
   // line segments in a 1 x 1 square
   tick: [[0.12, 0.55, 0.4, 0.82], [0.4, 0.82, 0.9, 0.15]],
@@ -301,14 +394,14 @@ function addMark(e) {
     selected = null;
     return paint();
   }
-  const r = layer.getBoundingClientRect(), shape = $("mark").value;
-  const c = $("page"), k = c.width / r.width;
+  const r = layer.getBoundingClientRect(), shape = $2("mark").value;
+  const c = $2("page"), k = c.width / r.width;
   const found = shape === "box" ? null : findBox(c, (e.clientX - r.left) * k, (e.clientY - r.top) * k, state.zoom * k);
-  const size = found?.size || +$("size").value || 12;
+  const size = found?.size || +$2("size").value || 12;
   const [mx, my] = found ? point({ clientX: r.left + found.x / k, clientY: r.top + found.y / k }) : at;
   const [dx, dy] = spin(-size / 2, -size / 2, -p.rotate);
   remember();
-  p.items.push({ type: "mark", shape, x: mx + dx, y: my + dy, a: p.rotate, w: size, h: size, color: $("color").value });
+  p.items.push({ type: "mark", shape, x: mx + dx, y: my + dy, a: p.rotate, w: size, h: size, color: $2("color").value });
   paint();
 }
 var box = document.createElement("textarea");
@@ -316,20 +409,20 @@ box.id = "inline";
 box.rows = 1;
 box.wrap = "off";
 box.hidden = true;
-$("sheet").append(box);
+$2("sheet").append(box);
 var style = () => ({
-  font: $("font").value,
-  size: +$("size").value || 12,
-  color: $("color").value,
-  bold: $("b").getAttribute("aria-pressed") === "true",
-  italic: $("i").getAttribute("aria-pressed") === "true",
-  underline: $("u").getAttribute("aria-pressed") === "true"
+  font: $2("font").value,
+  size: +$2("size").value || 12,
+  color: $2("color").value,
+  bold: $2("b").getAttribute("aria-pressed") === "true",
+  italic: $2("i").getAttribute("aria-pressed") === "true",
+  underline: $2("u").getAttribute("aria-pressed") === "true"
 });
 function show(it) {
-  $("font").value = it.font || "Arimo";
-  $("size").value = it.size;
-  $("color").value = it.color;
-  for (const [id, k] of [["b", "bold"], ["i", "italic"], ["u", "underline"]]) $(id).setAttribute("aria-pressed", !!it[k]);
+  $2("font").value = it.font || "Arimo";
+  $2("size").value = it.size;
+  $2("color").value = it.color;
+  for (const [id, k] of [["b", "bold"], ["i", "italic"], ["u", "underline"]]) $2(id).setAttribute("aria-pressed", !!it[k]);
 }
 var toView = (p, x, y) => {
   const { width: W, height: H } = p.base;
@@ -438,7 +531,7 @@ async function readLines(p) {
   return lines;
 }
 function colors(p, l) {
-  const c = $("page"), k = c.width / parseFloat(c.style.width) * state.zoom;
+  const c = $2("page"), k = c.width / parseFloat(c.style.width) * state.zoom;
   const [x1, y1] = toView(p, l.x - 1, l.y), [x2, y2] = toView(p, l.x + l.w + 1, l.y + l.h);
   const data = c.getContext("2d").getImageData(Math.min(x1, x2) * k, Math.min(y1, y2) * k, Math.max(1, Math.abs(x2 - x1) * k), Math.max(1, Math.abs(y2 - y1) * k)).data;
   const seen = /* @__PURE__ */ new Map();
@@ -471,6 +564,7 @@ function measure(it) {
 }
 function paint() {
   const p = page();
+  $2("photoBar").hidden = !(selected?.type === "image" && p?.items?.includes(selected));
   if (!p?.base) return;
   const { width: W, height: H } = p.base, k = state.zoom * (window.devicePixelRatio || 1);
   ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -493,7 +587,14 @@ function paint() {
     ctx.translate(it.x, it.y);
     ctx.rotate(-it.a * Math.PI / 180);
     ctx.fillStyle = it.color;
-    if (it.type === "mark") paintMark(it);
+    if (it.type === "image") {
+      const img = picture(it.src);
+      if (img.complete) ctx.drawImage(img, 0, 0, it.w, it.h);
+      if (it === selected) {
+        ctx.fillStyle = "#1f8fff";
+        ctx.fillRect(it.w - 10, it.h - 10, 20, 20);
+      }
+    } else if (it.type === "mark") paintMark(it);
     else if (it.type === "erase") ctx.fillRect(0, 0, it.w, it.h);
     else {
       ctx.font = fontOf(it);
@@ -521,7 +622,7 @@ function paint() {
   }
 }
 async function drawOverlay() {
-  const p = page(), c = $("page");
+  const p = page(), c = $2("page");
   if (!p) return;
   p.base ||= await baseView(p);
   if (editing && editing.p !== p) commit();
@@ -593,20 +694,29 @@ function down(e) {
     return;
   } else if (tool === "erase") {
     remember();
-    const c = $("page"), r = layer.getBoundingClientRect(), k = c.width / r.width;
+    const c = $2("page"), r = layer.getBoundingClientRect(), k = c.width / r.width;
     const px = c.getContext("2d").getImageData((e.clientX - r.left) * k, (e.clientY - r.top) * k, 1, 1).data;
     const color = "#" + [...px.slice(0, 3)].map((n) => n.toString(16).padStart(2, "0")).join("");
     selected = { type: "erase", x: at[0], y: at[1], a: p.rotate, w: 0, h: 0, color };
-    $("color2").value = color;
+    $2("color2").value = color;
     p.items.push(selected);
     drag = { at };
   } else {
+    if (selected?.type === "image") {
+      const [lx, ly] = spin(at[0] - selected.x, at[1] - selected.y, selected.a);
+      if (Math.hypot(lx - selected.w, ly - selected.h) < 30 / state.zoom) {
+        remember();
+        drag = { at, resize: true, w: selected.w, h: selected.h };
+        layer.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
     selected = hit(at) || null;
     if (selected) {
       remember();
       drag = { at, x: selected.x, y: selected.y };
       if (selected.type === "text") show(selected);
-      else if (selected.type === "erase") $("color2").value = selected.color;
+      else if (selected.type === "erase") $2("color2").value = selected.color;
     }
   }
   if (drag) layer.setPointerCapture(e.pointerId);
@@ -627,6 +737,9 @@ layer.onpointermove = (e) => {
     const a = selected.a, [lx, ly] = spin(x - sx, y - sy, a);
     const [ox, oy] = spin(Math.min(lx, 0), Math.min(ly, 0), -a);
     Object.assign(selected, { x: sx + ox, y: sy + oy, w: Math.abs(lx), h: Math.abs(ly) });
+  } else if (drag.resize) {
+    const [dx] = spin(x - sx, y - sy, selected.a), w = Math.max(20, drag.w + dx);
+    Object.assign(selected, { w, h: w * drag.h / drag.w });
   } else Object.assign(selected, { x: drag.x + x - sx, y: drag.y + y - sy });
   paint();
 };
@@ -657,24 +770,24 @@ function restyle() {
   measure(selected);
   paint();
 }
-for (const id of ["font", "size", "color"]) $(id).onchange = restyle;
-for (const id of ["b", "i", "u"]) $(id).onclick = () => {
-  $(id).setAttribute("aria-pressed", $(id).getAttribute("aria-pressed") !== "true");
+for (const id of ["font", "size", "color"]) $2(id).onchange = restyle;
+for (const id of ["b", "i", "u"]) $2(id).onclick = () => {
+  $2(id).setAttribute("aria-pressed", $2(id).getAttribute("aria-pressed") !== "true");
   restyle();
 };
-$("color2").onchange = () => {
+$2("color2").onchange = () => {
   if (selected?.type === "erase") {
     remember();
-    selected.color = $("color2").value;
+    selected.color = $2("color2").value;
     paint();
   }
 };
-$("done").onclick = commit;
-$("ocr").onclick = async () => {
+$2("done").onclick = commit;
+$2("ocr").onclick = async () => {
   commit();
   const p = page();
   if (!p?.doc) return say("Open a PDF first.");
-  $("ocr").disabled = true;
+  $2("ocr").disabled = true;
   say("Starting OCR\u2026");
   try {
     const lines = await ocrLines(p, (m) => say(`OCR: ${m.status} ${Math.round((m.progress || 0) * 100)}%`));
@@ -684,26 +797,82 @@ $("ocr").onclick = async () => {
   } catch (err) {
     say("OCR failed: " + (err.message || err));
   }
-  $("ocr").disabled = false;
+  $2("ocr").disabled = false;
 };
-$("del").onclick = () => {
+$2("del").onclick = () => {
   if (!selected) return;
   remember();
   page().items = page().items.filter((i) => i !== selected);
   selected = null;
   paint();
 };
-$("undo").onclick = () => commit() ?? restore(undoStack, redoStack);
-$("redo").onclick = () => commit() ?? restore(redoStack, undoStack);
+$2("undo").onclick = () => commit() ?? restore(undoStack, redoStack);
+$2("redo").onclick = () => commit() ?? restore(redoStack, undoStack);
+var SIZES = { passport: [99.2, 127.6], stamp: [56.7, 70.9] };
+async function addPhoto(file, kind) {
+  const p = page();
+  if (!p?.base) return say("Open a PDF or image first.");
+  const img = await createImageBitmap(file), size = SIZES[kind];
+  const ratio = size ? size[0] / size[1] : img.width / img.height;
+  const sw = Math.min(img.width, img.height * ratio), sh = sw / ratio;
+  const c = document.createElement("canvas");
+  c.width = Math.round(size ? size[0] * 300 / 72 : Math.min(1600, sw));
+  c.height = Math.round(c.width / ratio);
+  c.getContext("2d").drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, c.width, c.height);
+  const src = c.toDataURL(!size && file.type === "image/png" ? "image/png" : "image/jpeg", 0.92);
+  const w = size ? size[0] : 150, h = w / ratio;
+  const r = layer.getBoundingClientRect(), v = $2("viewer").getBoundingClientRect();
+  const [mx, my] = point({ clientX: (Math.max(r.left, v.left) + Math.min(r.right, v.right)) / 2, clientY: (Math.max(r.top, v.top) + Math.min(r.bottom, v.bottom)) / 2 });
+  const [dx, dy] = spin(-w / 2, -h / 2, -p.rotate);
+  document.querySelector("[data-tool=move]").click();
+  remember();
+  p.items ||= [];
+  selected = { type: "image", src, x: mx + dx, y: my + dy, a: p.rotate, w, h, color: "#000000" };
+  p.items.push(selected);
+  paint();
+  say("Drag the photo to move it. Drag the blue corner to resize.");
+}
+$2("photo").onclick = () => {
+  commit();
+  $2("photoMenu").hidden = !$2("photoMenu").hidden;
+};
+for (const input of document.querySelectorAll("[data-photo]")) input.onchange = async () => {
+  const file = input.files[0];
+  input.value = "";
+  $2("photoMenu").hidden = true;
+  if (file) try {
+    await addPhoto(file, input.dataset.photo);
+  } catch {
+    say("Could not read that picture. Use a JPG or PNG.");
+  }
+};
+function scalePhoto(k) {
+  if (selected?.type !== "image") return;
+  remember();
+  const w = Math.max(20, selected.w * k);
+  Object.assign(selected, { w, h: w * selected.h / selected.w });
+  paint();
+}
+$2("smaller").onclick = () => scalePhoto(1 / 1.1);
+$2("bigger").onclick = () => scalePhoto(1.1);
+$2("crop").onclick = async () => {
+  const item = selected;
+  if (item?.type !== "image") return;
+  const result = await crop(item.src);
+  if (!result || !page()?.items?.includes(item)) return;
+  remember();
+  Object.assign(item, { src: result.src, h: item.w / result.ratio });
+  paint();
+};
 
 // ../../home/claude/pdfapp/js/viewer.js
-var $2 = (id) => document.getElementById(id);
+var $3 = (id) => document.getElementById(id);
 var latest = 0;
 async function showPage() {
   const token = ++latest, p = state.pages[state.current];
-  $2("empty").hidden = !!p;
-  $2("page").hidden = $2("overlay").hidden = !p;
-  $2("fit").textContent = Math.round(state.zoom * 100) + "%";
+  $3("empty").hidden = !!p;
+  $3("page").hidden = $3("overlay").hidden = !p;
+  $3("fit").textContent = Math.round(state.zoom * 100) + "%";
   if (!p) return;
   const buffer = document.createElement("canvas");
   try {
@@ -712,7 +881,7 @@ async function showPage() {
     return say("Could not show the page: " + e.message);
   }
   if (token !== latest) return;
-  const c = $2("page");
+  const c = $3("page");
   c.width = buffer.width;
   c.height = buffer.height;
   c.style.width = buffer.style.width;
@@ -789,6 +958,11 @@ async function drawItems(out, page2, p) {
     const rotate = degrees(Math.atan2(u[1] - o[1], u[0] - o[0]) * 180 / Math.PI);
     const color = rgb(...[1, 3, 5].map((i) => parseInt(it.color.slice(i, i + 2), 16) / 255));
     const [x, y] = at(0, it.h), box2 = { x, y, width: it.w, height: it.h, rotate };
+    if (it.type === "image") {
+      const img = it.src.startsWith("data:image/png") ? await out.embedPng(it.src) : await out.embedJpg(it.src);
+      page2.drawImage(img, box2);
+      continue;
+    }
     if (it.type === "mark") {
       const black = rgb(0, 0, 0), ink = it.shape === "box" ? black : color;
       if (it.shape === "box") {
@@ -886,7 +1060,7 @@ function initTheme(button) {
 }
 
 // ../../home/claude/pdfapp/js/main.js
-var $3 = (id) => document.getElementById(id);
+var $4 = (id) => document.getElementById(id);
 async function imageToPdf(file) {
   const img = await createImageBitmap(file);
   const s = Math.min(1, 2500 / Math.max(img.width, img.height)), c = document.createElement("canvas");
@@ -914,27 +1088,27 @@ async function open2(files) {
   say(failed.length ? `Could not open: ${failed.join(", ")}. Check whether the file is damaged or password protected.` : "");
   refresh();
 }
-initTheme($3("theme"));
+initTheme($4("theme"));
 document.addEventListener("pagechange", refresh);
-$3("file").onchange = async (e) => {
+$4("file").onchange = async (e) => {
   await open2([...e.target.files]);
   e.target.value = "";
 };
-$3("viewer").ondragover = (e) => e.preventDefault();
-$3("viewer").ondrop = (e) => {
+$4("viewer").ondragover = (e) => e.preventDefault();
+$4("viewer").ondrop = (e) => {
   e.preventDefault();
   open2([...e.dataTransfer.files]);
 };
-$3("blank").onclick = () => {
+$4("blank").onclick = () => {
   const at = state.pages.length ? state.current + 1 : 0;
   state.pages.splice(at, 0, { id: state.nextId++, doc: null, rotate: 0 });
   state.current = at;
   refresh();
 };
-$3("zoomIn").onclick = () => setZoom(state.zoom * 1.25);
-$3("zoomOut").onclick = () => setZoom(state.zoom / 1.25);
-$3("fit").onclick = () => setZoom(1);
-$3("save").onclick = () => savePdf().catch((e) => say("Could not save (the PDF may be encrypted): " + e.message));
+$4("zoomIn").onclick = () => setZoom(state.zoom * 1.25);
+$4("zoomOut").onclick = () => setZoom(state.zoom / 1.25);
+$4("fit").onclick = () => setZoom(1);
+$4("save").onclick = () => savePdf().catch((e) => say("Could not save (the PDF may be encrypted): " + e.message));
 </script>
 </body>
 </html>
